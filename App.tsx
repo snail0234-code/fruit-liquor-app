@@ -325,6 +325,33 @@ const addDays = (dateStr: string, days: number): string => {
   return formatDate(date);
 };
 
+// 담근 날짜로부터 오늘까지 며칠 지났는지 계산
+const getElapsedDaysLabel = (brewDateStr: string, referenceDate: Date = new Date()): string => {
+  const parts = brewDateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return '날짜 확인 필요';
+
+  const brewMidnight = new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
+  if (isNaN(brewMidnight.getTime())) return '날짜 확인 필요';
+
+  const todayMidnight = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+    0,
+    0,
+    0,
+    0
+  );
+
+  const diffDays = Math.floor(
+    (todayMidnight.getTime() - brewMidnight.getTime()) / (1000 * 60 * 60 * 24)
+  );
+
+  if (diffDays === 0) return '오늘 담금 (0일째)';
+  if (diffDays > 0) return `담근 지 ${diffDays}일째`;
+  return `담금 예정일 ${Math.abs(diffDays)}일 전`;
+};
+
 const sortJournalsByBrewDateAsc = (list: JournalEntry[]): JournalEntry[] => {
   return [...list].sort((a, b) => {
     const cmp = a.brewDate.localeCompare(b.brewDate);
@@ -392,6 +419,9 @@ export default function App() {
   const [sugarKg, setSugarKg] = useState(initialFruit.recSugarKg);
   const [brewDate, setBrewDate] = useState(getTodayString());
 
+  // 앱이 열릴 때 기준 현재 날짜(자정 넘겨 다시 열 때도 갱신)
+  const [currentDateNow, setCurrentDateNow] = useState<Date>(() => new Date());
+
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
@@ -410,6 +440,7 @@ export default function App() {
   useEffect(() => {
     const initAppData = async () => {
       try {
+        setCurrentDateNow(new Date());
         await registerForNotificationsAsync();
 
         const currentSaved = await AsyncStorage.getItem(STORAGE_KEY);
@@ -614,12 +645,10 @@ export default function App() {
     }
   };
 
-  // 각 항목별 종 모양(🔔)을 눌러 개별 알림 켜기 / 끄기
   const handleToggleItemAlarm = async (target: JournalEntry) => {
     const currentlyActive = target.alarmEnabled ?? Boolean(target.notificationId);
 
     if (currentlyActive) {
-      // 알림 끄기 -> 회색 종 표시
       if (target.notificationId) {
         try {
           await Notifications.cancelScheduledNotificationAsync(target.notificationId);
@@ -634,7 +663,6 @@ export default function App() {
       setJournals(updated);
       await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     } else {
-      // 알림 켜기 -> 원래 색 종 표시
       const granted = await registerForNotificationsAsync();
       if (!granted) {
         Alert.alert(
@@ -671,6 +699,9 @@ export default function App() {
       Alert.alert('알림', '담근 날짜를 선택해 주세요.');
       return;
     }
+
+    const now = new Date();
+    setCurrentDateNow(now);
 
     const notificationId = await scheduleHarvestNotification(
       selectedFruit.liquorName,
@@ -731,6 +762,7 @@ export default function App() {
   };
 
   const toggleJournalItem = (id: string) => {
+    setCurrentDateNow(new Date());
     setExpandedJournalIds((prev) => ({
       ...prev,
       [id]: !prev[id],
@@ -762,7 +794,10 @@ export default function App() {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.menuButton}
-          onPress={() => setMenuOpen(true)}
+          onPress={() => {
+            setCurrentDateNow(new Date());
+            setMenuOpen(true);
+          }}
           activeOpacity={0.7}
         >
           <Text style={styles.menuIcon}>☰</Text>
@@ -1126,6 +1161,7 @@ export default function App() {
                   const isExpanded = !!expandedJournalIds[item.id];
                   const sugarVal = item.sugarKg ?? '0';
                   const isItemAlarmOn = item.alarmEnabled ?? Boolean(item.notificationId);
+                  const elapsedLabel = getElapsedDaysLabel(item.brewDate, currentDateNow);
 
                   return (
                     <View key={item.id} style={styles.journalCard}>
@@ -1175,6 +1211,11 @@ export default function App() {
                               </Text>
                             </TouchableOpacity>
                           </View>
+
+                          {/* 건지는 날 밑에 담근 날짜로부터 며칠 지났는지 자동 표시 */}
+                          <Text style={styles.elapsedDaysLine}>
+                            • 숙성 경과: <Text style={styles.elapsedDaysValue}>{elapsedLabel}</Text>
+                          </Text>
 
                           <Text style={styles.journalDetailSub}>
                             (과일 {item.fruitKg}kg / 술 {item.liquorL}L / 설탕 {sugarVal}kg /
@@ -1824,6 +1865,16 @@ const styles = StyleSheet.create({
   bellInactive: {
     opacity: 0.45,
     color: '#9CA3AF',
+  },
+  elapsedDaysLine: {
+    fontSize: 13.5,
+    color: '#2E5A36',
+    marginBottom: 5,
+    fontWeight: '600',
+  },
+  elapsedDaysValue: {
+    fontWeight: '800',
+    color: '#2E5A36',
   },
   journalDetailSub: {
     fontSize: 12,
