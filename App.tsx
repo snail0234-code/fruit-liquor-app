@@ -757,7 +757,6 @@ export default function App() {
             </View>
             <Text style={styles.dropdownArrow}>{fruitDropdownOpen ? '▲' : '▼'}</Text>
           </TouchableOpacity>
-
           {fruitDropdownOpen && (
             <View style={styles.dropdownList}>
               {FRUITS.map((fruit) => {
@@ -775,3 +774,19 @@ export default function App() {
                           isSelected && styles.dropdownItemTextSelected,
                         ]}
                       >
+                        {fruit.name}
+                      </Text>
+                      <Text style={styles.dropdownSeasonSub}>{fruit.season}</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.dropdownItemSub}>
+                        추천 {fruit.recLiquorL}L / {fruit.recAbv}도
+                      </Text>
+                      <Text style={styles.dropdownItemSub}>숙성 {fruit.harvestDays}일</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
