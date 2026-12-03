@@ -1136,7 +1136,6 @@ export default function App() {
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#F6F7F4" />
 
-      {/* 상단 헤더 */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.menuButton}
@@ -1154,7 +1153,6 @@ export default function App() {
         <View style={{ width: 40 }} />
       </View>
 
-      {/* 탭 1: 담금주 계산기 */}
       {activeTab === 'calculator' ? (
         <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
           <View style={styles.resultCard}>
@@ -1353,7 +1351,6 @@ export default function App() {
           </View>
         </ScrollView>
       ) : (
-        /* 탭 2: 과일 13종 전체 레시피 목록 */
         <ScrollView style={styles.container} contentContainerStyle={styles.recipeContentContainer}>
           <Text style={styles.recipeIntroText}>
             과일 종류 선택에 있는 13종 전체 레시피입니다. 카드를 누르면 만드는 법이 나옵니다.
@@ -1385,7 +1382,7 @@ export default function App() {
         </ScrollView>
       )}
 
-      {/* 하단 메뉴 바 (계산기 / 레시피) */}
+      {/* 하단 메뉴 바 */}
       <View style={styles.bottomNavBar}>
         <TouchableOpacity
           style={[styles.bottomNavItem, activeTab === 'calculator' && styles.bottomNavItemActive]}
@@ -1462,7 +1459,11 @@ export default function App() {
                   </TouchableOpacity>
                 </View>
 
-                <ScrollView style={styles.recipeDetailScroll}>
+                <ScrollView
+                  style={styles.recipeDetailScroll}
+                  contentContainerStyle={styles.recipeDetailScrollContent}
+                  showsVerticalScrollIndicator={true}
+                >
                   <Text style={styles.recipeSummaryText}>{selectedRecipeFruit.summary}</Text>
 
                   <View style={styles.recipeSpecBanner}>
@@ -1518,7 +1519,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 달력 모달 (담근 날짜 및 숙성일지 과일 건지는 날 공용) */}
+      {/* 달력 모달 */}
       <Modal
         visible={!!calendarTarget}
         transparent
@@ -1670,7 +1671,11 @@ export default function App() {
               <Text style={styles.sortOrderHint}>담근 날짜순 (최신이 맨 아래)</Text>
             </View>
 
-            <ScrollView style={styles.journalList}>
+            <ScrollView
+              style={styles.journalList}
+              contentContainerStyle={styles.journalListContent}
+              showsVerticalScrollIndicator={true}
+            >
               {journals.length === 0 ? (
                 <Text style={styles.emptyJournalText}>
                   아직 저장된 숙성일지가 없습니다.{'\n'}메인 화면에서 기록을 저장해 보세요.
@@ -1708,7 +1713,6 @@ export default function App() {
                             <Text style={styles.boldText}>{item.expectedAbv}%</Text>
                           </Text>
 
-                          {/* 과일 건지는 날 + [달력] + [종 모양] 순서 */}
                           <View style={styles.harvestLineRow}>
                             <Text style={styles.journalDetailLine}>
                               • 과일 건지는 날:{' '}
@@ -1739,7 +1743,6 @@ export default function App() {
                             </TouchableOpacity>
                           </View>
 
-                          {/* 건지는 날 밑 숙성 경과일 */}
                           <Text style={styles.elapsedDaysLine}>
                             • 숙성 경과: <Text style={styles.elapsedDaysValue}>{elapsedLabel}</Text>
                           </Text>
@@ -1926,11 +1929,12 @@ const styles = StyleSheet.create({
   recipeDetailCard: {
     width: '100%',
     maxWidth: 390,
-    maxHeight: '86%',
+    height: '88%',
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 18,
     elevation: 7,
+    flexDirection: 'column',
   },
   recipeDetailHeader: {
     flexDirection: 'row',
@@ -1939,6 +1943,7 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#E5E8E0',
+    flexShrink: 0,
   },
   recipeDetailTitle: {
     fontSize: 19,
@@ -1960,7 +1965,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   recipeDetailScroll: {
+    flex: 1,
+    flexShrink: 1,
+    minHeight: 0,
     marginTop: 12,
+  },
+  recipeDetailScrollContent: {
+    paddingBottom: 12,
   },
   recipeSummaryText: {
     fontSize: 14,
@@ -2054,10 +2065,11 @@ const styles = StyleSheet.create({
   recipeDetailFooter: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 12,
-    paddingTop: 10,
+    marginTop: 10,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: '#E5E8E0',
+    flexShrink: 0,
   },
   recipeUseCalcBtn: {
     flex: 1.5,
@@ -2542,6 +2554,7 @@ const styles = StyleSheet.create({
     height: '100%',
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 20) + 10 : 44,
     paddingHorizontal: 16,
+    flexDirection: 'column',
   },
   drawerBackdrop: {
     flex: 1,
@@ -2553,6 +2566,7 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#E5E8E0',
+    flexShrink: 0,
   },
   drawerTitle: {
     fontSize: 20,
@@ -2570,6 +2584,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
+    flexShrink: 0,
   },
   drawerSectionTitle: {
     fontSize: 16,
@@ -2582,6 +2597,11 @@ const styles = StyleSheet.create({
   },
   journalList: {
     flex: 1,
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  journalListContent: {
+    paddingBottom: 32,
   },
   emptyJournalText: {
     marginTop: 24,
