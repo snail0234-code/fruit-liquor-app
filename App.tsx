@@ -11,6 +11,8 @@ import {
   Alert,
   Platform,
   StatusBar,
+  Image,
+  ImageSourcePropType,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -73,6 +75,22 @@ type CalendarTarget =
 
 const STORAGE_KEY = '@fruit_liquor_journal_v2';
 const LEGACY_KEYS = ['@fruit_liquor_journal_v1', '@fruit_liquor_journal'];
+
+const FRUIT_IMAGES: Record<string, ImageSourcePropType> = {
+  개복숭아: require('./assets/fruits/gaeboksunga.png'),
+  건대추: require('./assets/fruits/geondaechu.png'),
+  금귤: require('./assets/fruits/geumgyul.png'),
+  대추: require('./assets/fruits/daechu.png'),
+  돌배: require('./assets/fruits/dolbae.png'),
+  매실: require('./assets/fruits/maesil.png'),
+  모과: require('./assets/fruits/mogwa.png'),
+  무화과: require('./assets/fruits/muhwagwa.png'),
+  복분자: require('./assets/fruits/bokbunja.png'),
+  비파: require('./assets/fruits/bipa.png'),
+  살구: require('./assets/fruits/salgu.png'),
+  오디: require('./assets/fruits/odi.png'),
+  자두: require('./assets/fruits/jadu.png'),
+};
 
 const FRUITS: FruitInfo[] = [
   {
@@ -1365,8 +1383,11 @@ export default function App() {
                 activeOpacity={0.82}
               >
                 <View style={styles.recipeIllustrationBox}>
-                  <Text style={styles.recipeIllustrationPlaceholder}>🫙</Text>
-                  <Text style={styles.recipeIllustrationBadge}>{fruit.name}</Text>
+                  <Image
+                    source={FRUIT_IMAGES[fruit.name]}
+                    style={styles.recipeCardImage}
+                    resizeMode="cover"
+                  />
                 </View>
 
                 <Text style={styles.recipeCardTitle}>{fruit.liquorName}</Text>
@@ -1464,6 +1485,12 @@ export default function App() {
                   contentContainerStyle={styles.recipeDetailScrollContent}
                   showsVerticalScrollIndicator={true}
                 >
+                  <Image
+                    source={FRUIT_IMAGES[selectedRecipeFruit.name]}
+                    style={styles.recipeDetailHeroImage}
+                    resizeMode="cover"
+                  />
+
                   <Text style={styles.recipeSummaryText}>{selectedRecipeFruit.summary}</Text>
 
                   <View style={styles.recipeSpecBanner}>
@@ -1866,18 +1893,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF8EC',
     borderWidth: 1,
     borderColor: '#F3E3C6',
+    overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 10,
   },
-  recipeIllustrationPlaceholder: {
-    fontSize: 40,
-  },
-  recipeIllustrationBadge: {
-    marginTop: 4,
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#8A5A2B',
+  recipeCardImage: {
+    width: '100%',
+    height: '100%',
   },
   recipeCardTitle: {
     fontSize: 15.5,
@@ -1972,6 +1995,13 @@ const styles = StyleSheet.create({
   },
   recipeDetailScrollContent: {
     paddingBottom: 12,
+  },
+  recipeDetailHeroImage: {
+    width: '100%',
+    height: 210,
+    borderRadius: 14,
+    marginBottom: 12,
+    backgroundColor: '#FFF8EC',
   },
   recipeSummaryText: {
     fontSize: 14,
