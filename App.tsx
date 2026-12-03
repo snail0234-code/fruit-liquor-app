@@ -11,6 +11,7 @@ import {
   Alert,
   Platform,
   StatusBar,
+  Switch,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -52,11 +53,14 @@ interface JournalEntry {
   expectedVolume: string;
   fruitKg: string;
   liquorL: string;
+  sugarKg?: string;
+  memo?: string;
   notificationId?: string;
 }
 
 const STORAGE_KEY = '@fruit_liquor_journal_v2';
 const LEGACY_KEYS = ['@fruit_liquor_journal_v1', '@fruit_liquor_journal'];
+const ALARM_ENABLED_KEY = '@fruit_liquor_alarm_enabled_v1';
 
 const FRUITS: FruitInfo[] = [
   {
@@ -322,6 +326,15 @@ const addDays = (dateStr: string, days: number): string => {
   return formatDate(date);
 };
 
+// 담근 날짜 오름차순 정렬 (가장 최근 담근 기록이 제일 밑으로 이동)
+const sortJournalsByBrewDateAsc = (list: JournalEntry[]): JournalEntry[] => {
+  return [...list].sort((a, b) => {
+    const cmp = a.brewDate.localeCompare(b.brewDate);
+    if (cmp !== 0) return cmp;
+    return a.id.localeCompare(b.id);
+  });
+};
+
 const getBottleRecommendation = (
   fruitVolL: number,
   liquorVolL: number,
@@ -388,14 +401,27 @@ export default function App() {
   const [tipExpanded, setTipExpanded] = useState(false);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [alarmEnabled, setAlarmEnabled] = useState(true);
   const [journals, setJournals] = useState<JournalEntry[]>([]);
   const [expandedJournalIds, setExpandedJournalIds] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    registerForNotificationsAsync();
+  // 메모 모달 상태
+  const [memoModalVisible, setMemoModalVisible] = useState(false);
+  const [editingJournalId, setEditingJournalId] = useState<string | null>(null);
+  const [editingLiquorLabel, setEditingLiquorLabel] = useState('');
+  const [memoDraft, setMemoDraft] = useState('');
 
-    const loadAndMigrateJournals = async () => {
+  useEffect(() => {
+    const initAppData = async () => {
       try {
+        const savedAlarm = await AsyncStorage.getItem(ALARM_ENABLED_KEY);
+        const isAlarmOn = savedAlarm !== null ? JSON.parse(savedAlarm) : true;
+        setAlarmEnabled(isAlarmOn);
+
+        if (isAlarmOn) {
+          await registerForNotificationsAsync();
+        }
+
         const currentSaved = await AsyncStorage.getItem(STORAGE_KEY);
         let mergedList: JournalEntry[] = currentSaved ? JSON.parse(currentSaved) : [];
         let migrated = false;
@@ -415,15 +441,16 @@ export default function App() {
           }
         }
 
+        const sortedList = sortJournalsByBrewDateAsc(mergedList);
         if (migrated) {
-          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(mergedList));
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(sortedList));
         }
-        setJournals(mergedList);
+        setJournals(sortedList);
       } catch (e) {
         console.error('숙성일지 불러오기 실패:', e);
       }
     };
-    loadAndMigrateJournals();
+    initAppData();
   }, []);
 
   const openCalendarModal = () => {
@@ -557,6 +584,8 @@ export default function App() {
     liquorName: string,
     harvestDateStr: string
   ): Promise<string | undefined> => {
+    if (!alarmEnabled) return undefined;
+
     try {
       const hasPermission = await registerForNotificationsAsync();
       if (!hasPermission) return undefined;
@@ -589,6 +618,59 @@ export default function App() {
     }
   };
 
+  // 1. 메뉴에서 건지는 날 알림 켜기 / 끄기
+  const handleToggleAlarmSwitch = async (nextValue: boolean) => {
+    setAlarmEnabled(nextValue);
+    try {
+      await AsyncStorage.setItem(ALARM_ENABLED_KEY, JSON.stringify(nextValue));
+
+      if (!nextValue) {
+        // 알림 끄기: 기존 예약 알림 모두 취소
+        try {
+          await Notifications.cancelAllScheduledNotificationsAsync();
+        } catch (e) {}
+
+        const cleared = journals.map((item) => ({
+          ...item,
+          notificationId: undefined,
+        }));
+        setJournals(cleared);
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cleared));
+        Alert.alert('알림 꺼짐', '과일 건지는 날 알림이 꺼졌습니다.');
+      } else {
+        // 알림 켜기: 권한 확인 후 미래 건지는 날 기록들 재예약
+        const granted = await registerForNotificationsAsync();
+        if (!granted) {
+          setAlarmEnabled(false);
+          await AsyncStorage.setItem(ALARM_ENABLED_KEY, JSON.stringify(false));
+          Alert.alert(
+            '알림 권한 필요',
+            '휴대폰 설정에서 담금주 계산기 알림 권한을 허용해 주세요.'
+          );
+          return;
+        }
+
+        const updatedList: JournalEntry[] = [];
+        for (const item of journals) {
+          const newNotifId = await scheduleHarvestNotification(
+            item.liquorName,
+            item.harvestDate
+          );
+          updatedList.push({
+            ...item,
+            notificationId: newNotifId,
+          });
+        }
+        const sorted = sortJournalsByBrewDateAsc(updatedList);
+        setJournals(sorted);
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(sorted));
+        Alert.alert('알림 켜짐', '예정된 건지는 날(오전 9시) 알림이 활성화되었습니다.');
+      }
+    } catch (e) {
+      console.error('알림 설정 변경 오류:', e);
+    }
+  };
+
   const handleSaveJournal = async () => {
     if (!brewDate.trim()) {
       Alert.alert('알림', '담근 날짜를 선택해 주세요.');
@@ -601,7 +683,7 @@ export default function App() {
     );
 
     const newEntry: JournalEntry = {
-      id: Date.now().toString(),
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       liquorName: selectedFruit.liquorName,
       fruitName: selectedFruit.name,
       brewDate: brewDate.trim(),
@@ -611,15 +693,18 @@ export default function App() {
       expectedVolume: calcResult.finalVolume,
       fruitKg: fruitKg || '0',
       liquorL: liquorL || '0',
+      sugarKg: sugarKg || '0',
+      memo: '',
       notificationId,
     };
 
-    const updated = [newEntry, ...journals];
+    // 4. 담근 날짜 순 정렬 (최신이 제일 밑으로)
+    const updated = sortJournalsByBrewDateAsc([...journals, newEntry]);
     setJournals(updated);
     try {
       await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
       const alarmMsg = notificationId
-        ? `\n🔔 거르는 날(${calcResult.harvestDate} 오전 9시) 상단바 알림도 예약되었습니다.`
+        ? `\n🔔 거르는 날(${calcResult.harvestDate} 오전 9시) 상단바 알림이 예약되었습니다.`
         : '';
       Alert.alert(
         '저장 완료',
@@ -655,6 +740,26 @@ export default function App() {
       ...prev,
       [id]: !prev[id],
     }));
+  };
+
+  // 2. 메모 아이콘 누를 때 입력 팝업 열기
+  const handleOpenMemoModal = (item: JournalEntry) => {
+    setEditingJournalId(item.id);
+    setEditingLiquorLabel(`${item.liquorName} (${item.brewDate})`);
+    setMemoDraft(item.memo || '');
+    setMemoModalVisible(true);
+  };
+
+  // 메모 저장
+  const handleSaveMemo = async () => {
+    if (!editingJournalId) return;
+    const updated = journals.map((item) =>
+      item.id === editingJournalId ? { ...item, memo: memoDraft.trim() } : item
+    );
+    setJournals(updated);
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    setMemoModalVisible(false);
+    setEditingJournalId(null);
   };
 
   return (
@@ -853,7 +958,9 @@ export default function App() {
                 추천 과일 건지는 날 ({selectedFruit.name} · {selectedFruit.harvestDays}일 뒤)
               </Text>
               <Text style={styles.harvestSubNote}>
-                🔔 일지 기록 시 당일 오전 9시 상단바 알림
+                {alarmEnabled
+                  ? '🔔 일지 기록 시 당일 오전 9시 상단바 알림'
+                  : '🔕 현재 메뉴에서 건지는 날 알림이 꺼져 있습니다'}
               </Text>
             </View>
             <Text style={styles.harvestDateText}>{calcResult.harvestDate}</Text>
@@ -869,6 +976,7 @@ export default function App() {
         </View>
       </ScrollView>
 
+      {/* 달력 모달 */}
       <Modal
         visible={calendarOpen}
         transparent
@@ -959,6 +1067,42 @@ export default function App() {
         </View>
       </Modal>
 
+      {/* 2. 특이사항 메모 입력 모달 */}
+      <Modal
+        visible={memoModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMemoModalVisible(false)}
+      >
+        <View style={styles.modalCenterOverlay}>
+          <View style={styles.memoModalCard}>
+            <Text style={styles.memoModalTitle}>📝 특이사항 메모</Text>
+            <Text style={styles.memoModalSub}>{editingLiquorLabel}</Text>
+            <TextInput
+              style={styles.memoInput}
+              multiline
+              numberOfLines={4}
+              value={memoDraft}
+              onChangeText={setMemoDraft}
+              placeholder="예: 하루 1회 병 뒤집기, 1주 뒤 10% 당침 즙 분리 예정 등"
+              textAlignVertical="top"
+            />
+            <View style={styles.memoModalButtons}>
+              <TouchableOpacity
+                style={styles.memoCancelBtn}
+                onPress={() => setMemoModalVisible(false)}
+              >
+                <Text style={styles.memoCancelText}>취소</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.memoSaveBtn} onPress={handleSaveMemo}>
+                <Text style={styles.memoSaveText}>저장</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 왼쪽 드로어 메뉴 (알림 스위치 + 내 담금주 숙성일지) */}
       <Modal
         visible={menuOpen}
         transparent
@@ -974,10 +1118,27 @@ export default function App() {
               </TouchableOpacity>
             </View>
 
+            {/* 1. 건지는 날 알림 켜기/끄기 스위치 */}
+            <View style={styles.alarmSettingRow}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.alarmSettingTitle}>🔔 건지는 날 알림 (오전 9시)</Text>
+                <Text style={styles.alarmSettingDesc}>
+                  {alarmEnabled ? '알림 켜짐' : '알림 꺼짐'}
+                </Text>
+              </View>
+              <Switch
+                value={alarmEnabled}
+                onValueChange={handleToggleAlarmSwitch}
+                trackColor={{ false: '#CBD5C0', true: '#78A882' }}
+                thumbColor={alarmEnabled ? '#2E5A36' : '#F4F4F5'}
+              />
+            </View>
+
             <View style={styles.drawerSectionHeader}>
               <Text style={styles.drawerSectionTitle}>
                 📔 내 담금주 숙성일지 ({journals.length})
               </Text>
+              <Text style={styles.sortOrderHint}>담근 날짜순 (최신이 맨 아래)</Text>
             </View>
 
             <ScrollView style={styles.journalList}>
@@ -988,6 +1149,7 @@ export default function App() {
               ) : (
                 journals.map((item) => {
                   const isExpanded = !!expandedJournalIds[item.id];
+                  const sugarVal = item.sugarKg ?? '0';
                   return (
                     <View key={item.id} style={styles.journalCard}>
                       <TouchableOpacity
@@ -1016,19 +1178,42 @@ export default function App() {
                           <Text style={styles.journalDetailLine}>
                             • 과일 건지는 날:{' '}
                             <Text style={styles.highlightText}>{item.harvestDate}</Text>
-                            {item.notificationId ? ' 🔔' : ''}
-                          </Text>
-                          <Text style={styles.journalDetailSub}>
-                            (과일 {item.fruitKg}kg / 술 {item.liquorL}L / 예상량{' '}
-                            {item.expectedVolume}L)
+                            {item.notificationId && alarmEnabled ? ' 🔔' : ''}
                           </Text>
 
-                          <TouchableOpacity
-                            style={styles.deleteBtn}
-                            onPress={() => handleDeleteJournal(item)}
-                          >
-                            <Text style={styles.deleteBtnText}>기록 삭제</Text>
-                          </TouchableOpacity>
+                          {/* 3. 과일량/술량/설탕량/예상량 */}
+                          <Text style={styles.journalDetailSub}>
+                            (과일 {item.fruitKg}kg / 술 {item.liquorL}L / 설탕 {sugarVal}kg /
+                            예상량 {item.expectedVolume}L)
+                          </Text>
+
+                          {/* 2. 저장된 특이사항 메모 표시 */}
+                          {item.memo ? (
+                            <View style={styles.memoSavedBox}>
+                              <Text style={styles.memoSavedLabel}>특이사항 메모</Text>
+                              <Text style={styles.memoSavedText}>{item.memo}</Text>
+                            </View>
+                          ) : null}
+
+                          {/* 메모 아이콘 버튼 & 삭제 버튼 */}
+                          <View style={styles.journalActionRow}>
+                            <TouchableOpacity
+                              style={styles.memoIconBtn}
+                              onPress={() => handleOpenMemoModal(item)}
+                              activeOpacity={0.75}
+                            >
+                              <Text style={styles.memoIconBtnText}>
+                                📝 {item.memo ? '메모 수정' : '메모'}
+                              </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                              style={styles.deleteBtn}
+                              onPress={() => handleDeleteJournal(item)}
+                            >
+                              <Text style={styles.deleteBtnText}>기록 삭제</Text>
+                            </TouchableOpacity>
+                          </View>
                         </View>
                       )}
                     </View>
@@ -1471,14 +1656,71 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 14,
   },
+  memoModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 18,
+    elevation: 6,
+  },
+  memoModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#2C3E2D',
+  },
+  memoModalSub: {
+    fontSize: 13,
+    color: '#666666',
+    marginTop: 3,
+    marginBottom: 12,
+  },
+  memoInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    borderRadius: 10,
+    backgroundColor: '#FAFBF9',
+    padding: 12,
+    fontSize: 14.5,
+    color: '#222222',
+    minHeight: 105,
+  },
+  memoModalButtons: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 14,
+  },
+  memoCancelBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: '#EEEEEE',
+  },
+  memoCancelText: {
+    color: '#444444',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  memoSaveBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 10,
+    backgroundColor: '#2E5A36',
+  },
+  memoSaveText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
+  },
   drawerOverlay: {
     flex: 1,
     flexDirection: 'row',
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   drawerContainer: {
-    width: '82%',
-    maxWidth: 340,
+    width: '84%',
+    maxWidth: 350,
     backgroundColor: '#FFFFFF',
     height: '100%',
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 20) + 10 : 44,
@@ -1505,14 +1747,42 @@ const styles = StyleSheet.create({
     color: '#555555',
     padding: 4,
   },
+  alarmSettingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#F3F7F4',
+    borderWidth: 1,
+    borderColor: '#DCE5DE',
+  },
+  alarmSettingTitle: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#223324',
+  },
+  alarmSettingDesc: {
+    fontSize: 12,
+    color: '#5A6B5C',
+    marginTop: 2,
+  },
   drawerSectionHeader: {
-    marginTop: 18,
+    marginTop: 16,
     marginBottom: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
   },
   drawerSectionTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: '#2E5A36',
+  },
+  sortOrderHint: {
+    fontSize: 11,
+    color: '#777777',
   },
   journalList: {
     flex: 1,
@@ -1565,13 +1835,49 @@ const styles = StyleSheet.create({
   },
   journalDetailSub: {
     fontSize: 12,
-    color: '#777777',
+    color: '#666666',
     marginTop: 4,
+    lineHeight: 17,
+  },
+  memoSavedBox: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: '#F7F9F4',
+    borderWidth: 1,
+    borderColor: '#E2E8DD',
+  },
+  memoSavedLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#2E5A36',
+    marginBottom: 3,
+  },
+  memoSavedText: {
+    fontSize: 13,
+    color: '#2B2B2B',
+    lineHeight: 18,
+  },
+  journalActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  memoIconBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 11,
+    borderRadius: 6,
+    backgroundColor: '#E6EFE8',
+  },
+  memoIconBtnText: {
+    color: '#2E5A36',
+    fontSize: 12,
+    fontWeight: '700',
   },
   deleteBtn: {
-    marginTop: 10,
-    alignSelf: 'flex-end',
-    paddingVertical: 5,
+    paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 6,
     backgroundColor: '#FEE2E2',
