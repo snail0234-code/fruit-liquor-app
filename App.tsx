@@ -1484,6 +1484,7 @@ export default function App() {
                   style={styles.recipeDetailScroll}
                   contentContainerStyle={styles.recipeDetailScrollContent}
                   showsVerticalScrollIndicator={true}
+                  nestedScrollEnabled={true}
                 >
                   <Image
                     source={FRUIT_IMAGES[selectedRecipeFruit.name]}
@@ -1702,6 +1703,8 @@ export default function App() {
               style={styles.journalList}
               contentContainerStyle={styles.journalListContent}
               showsVerticalScrollIndicator={true}
+              nestedScrollEnabled={true}
+              keyboardShouldPersistTaps="handled"
             >
               {journals.length === 0 ? (
                 <Text style={styles.emptyJournalText}>
@@ -1952,12 +1955,11 @@ const styles = StyleSheet.create({
   recipeDetailCard: {
     width: '100%',
     maxWidth: 390,
-    height: '88%',
+    maxHeight: '86%',
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 18,
     elevation: 7,
-    flexDirection: 'column',
   },
   recipeDetailHeader: {
     flexDirection: 'row',
@@ -1966,7 +1968,6 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#E5E8E0',
-    flexShrink: 0,
   },
   recipeDetailTitle: {
     fontSize: 19,
@@ -1988,9 +1989,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   recipeDetailScroll: {
-    flex: 1,
-    flexShrink: 1,
-    minHeight: 0,
+    maxHeight: 420,
     marginTop: 12,
   },
   recipeDetailScrollContent: {
@@ -1998,7 +1997,7 @@ const styles = StyleSheet.create({
   },
   recipeDetailHeroImage: {
     width: '100%',
-    height: 210,
+    height: 190,
     borderRadius: 14,
     marginBottom: 12,
     backgroundColor: '#FFF8EC',
@@ -2099,7 +2098,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: '#E5E8E0',
-    flexShrink: 0,
+    backgroundColor: '#FFFFFF',
   },
   recipeUseCalcBtn: {
     flex: 1.5,
@@ -2578,16 +2577,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   drawerContainer: {
-    width: '84%',
+    flex: 1,
     maxWidth: 350,
     backgroundColor: '#FFFFFF',
-    height: '100%',
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 20) + 10 : 44,
     paddingHorizontal: 16,
-    flexDirection: 'column',
   },
   drawerBackdrop: {
-    flex: 1,
+    width: 40,
   },
   drawerHeader: {
     flexDirection: 'row',
@@ -2596,7 +2593,6 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#E5E8E0',
-    flexShrink: 0,
   },
   drawerTitle: {
     fontSize: 20,
@@ -2614,7 +2610,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
-    flexShrink: 0,
   },
   drawerSectionTitle: {
     fontSize: 16,
@@ -2627,11 +2622,9 @@ const styles = StyleSheet.create({
   },
   journalList: {
     flex: 1,
-    flexShrink: 1,
-    minHeight: 0,
   },
   journalListContent: {
-    paddingBottom: 32,
+    paddingBottom: 40,
   },
   emptyJournalText: {
     marginTop: 24,
