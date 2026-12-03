@@ -11,6 +11,8 @@ import {
   Alert,
   Platform,
   StatusBar,
+  Image,
+  ImageSourcePropType,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -20,8 +22,15 @@ Notifications.setNotificationHandler({
     shouldShowAlert: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
   }),
 });
+
+interface RecipeStep {
+  title: string;
+  detail: string;
+}
 
 interface FruitInfo {
   name: string;
@@ -39,6 +48,7 @@ interface FruitInfo {
     medium: string;
     low: string;
   };
+  steps: RecipeStep[];
 }
 
 interface JournalEntry {
@@ -47,6 +57,7 @@ interface JournalEntry {
   fruitName: string;
   brewDate: string;
   harvestDate: string;
+  harvestDays?: number;
   baseAbv: number;
   expectedAbv: string;
   expectedVolume: string;
@@ -58,8 +69,32 @@ interface JournalEntry {
   notificationId?: string;
 }
 
+type CalendarTarget =
+  | { mode: 'brewDate' }
+  | { mode: 'journalHarvestDate'; journalId: string; liquorName: string };
+
 const STORAGE_KEY = '@fruit_liquor_journal_v2';
 const LEGACY_KEYS = ['@fruit_liquor_journal_v1', '@fruit_liquor_journal'];
+
+/**
+ * 생성된 일러스트 이미지를 프로젝트 내 경로(예: ./assets/fruits/...)에 저장한 뒤
+ * 아래 require(...) 주석을 해제하여 연결하세요.
+ */
+const FRUIT_IMAGES: Record<string, ImageSourcePropType | undefined> = {
+  개복숭아: undefined,
+  건대추: undefined, // require('./assets/fruits/dried_jujube.png')
+  금귤: undefined,
+  대추: undefined,
+  돌배: undefined, // require('./assets/fruits/wild_pear.png')
+  매실: undefined, // require('./assets/fruits/green_plum.png')
+  모과: undefined,
+  무화과: undefined,
+  복분자: undefined,
+  비파: undefined,
+  살구: undefined, // require('./assets/fruits/apricot.png')
+  오디: undefined,
+  자두: undefined,
+};
 
 const FRUITS: FruitInfo[] = [
   {
@@ -79,6 +114,20 @@ const FRUITS: FruitInfo[] = [
       medium: '새콤달콤한 과육의 산미와 은은한 복숭아 향이 조화롭게 어우러집니다.',
       low: '부드럽고 가벼운 과실주 느낌으로 식전주로 즐기기 좋습니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 잔털 세척 및 물기 제거',
+        detail: '개복숭아 표면의 잔털을 부드럽게 씻어낸 뒤 체반에 받쳐 물기가 완전히 마를 때까지 건조합니다.',
+      },
+      {
+        title: '2단계 · 병입 및 주정 투입',
+        detail: '소독·건조된 유리병에 개복숭아와 설정한 분량의 설탕(선택), 담금주를 붓고 밀봉합니다.',
+      },
+      {
+        title: '3단계 · 과실 건짐 및 후숙',
+        detail: '약 90일 전후로 과실을 건져낸 뒤 맑은 술만 서늘한 곳에서 추가 숙성합니다.',
+      },
+    ],
   },
   {
     name: '건대추',
@@ -97,6 +146,20 @@ const FRUITS: FruitInfo[] = [
       medium: '구수하고 달큰한 대추 향이 부드럽게 배어나 목넘김이 편안합니다.',
       low: '은은한 대추 향이 감도는 순한 약주 느낌으로 완성됩니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 먼지 정리 및 건조',
+        detail: '건대추 주름 사이 이물질을 정리한 뒤 수분이 남지 않도록 충분히 말립니다.',
+      },
+      {
+        title: '2단계 · 여유 병에 담금',
+        detail: '건대추는 부피와 흡수량이 크므로 여유 공간이 있는 유리병에 담고 담금주를 붓습니다.',
+      },
+      {
+        title: '3단계 · 일 1회 가벼운 뒤집기 및 숙성',
+        detail: '하루 한 번 병을 가볍게 뒤집으며 향과 단맛을 고르게 우러나게 한 뒤 숙성합니다.',
+      },
+    ],
   },
   {
     name: '금귤',
@@ -115,6 +178,20 @@ const FRUITS: FruitInfo[] = [
       medium: '상큼한 감귤 향과 부드러운 단맛이 조화를 이루어 식전주나 탄산수 하이볼로 훌륭합니다.',
       low: '가볍고 산뜻한 오렌지·감귤 리큐르처럼 부드럽게 즐길 수 있습니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 껍질 세척 및 건조',
+        detail: '금귤 껍질을 깨끗이 씻어 물기를 완전히 제거합니다.',
+      },
+      {
+        title: '2단계 · 구멍 내기 또는 반 자르기',
+        detail: '향 추출을 위해 이쑤시개로 구멍을 내거나 반으로 갈라 유리병에 담습니다.',
+      },
+      {
+        title: '3단계 · 침출 및 건짐',
+        detail: '담금주를 붓고 숙성한 뒤 90일 전후로 과실을 건져내 깔끔한 맛을 유지합니다.',
+      },
+    ],
   },
   {
     name: '대추',
@@ -133,6 +210,20 @@ const FRUITS: FruitInfo[] = [
       medium: '부드러운 단향과 깔끔한 바디감이 살아나 부담 없이 마시기 좋습니다.',
       low: '가볍고 달큰한 풍미의 순한 과실주가 됩니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 무른 과실 선별 및 건조',
+        detail: '흠집이 없는 생대추를 골라 씻은 뒤 물기를 완전히 말립니다.',
+      },
+      {
+        title: '2단계 · 칼집·포크 손질 후 병입',
+        detail: '표면에 살짝 칼집이나 자국을 낸 뒤 유리병에 담고 담금주를 붓습니다.',
+      },
+      {
+        title: '3단계 · 침출 숙성',
+        detail: '서늘한 곳에서 숙성하며 과실 상태를 주기적으로 확인합니다.',
+      },
+    ],
   },
   {
     name: '돌배',
@@ -151,6 +242,20 @@ const FRUITS: FruitInfo[] = [
       medium: '달콤하고 시원한 배 특유의 풍미가 부드럽게 퍼집니다.',
       low: '수분이 많이 우러나 산뜻하고 청량한 과실주로 완성됩니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 세척 및 씨방 손질',
+        detail: '돌배를 깨끗이 씻어 물기를 말리고, 필요 시 씨방(심지)을 제거하거나 슬라이스합니다.',
+      },
+      {
+        title: '2단계 · 담금주 붓기',
+        detail: '유리병에 돌배를 담고 고도수 담금주를 부어 잠기게 합니다.',
+      },
+      {
+        title: '3단계 · 여과 및 숙성·소분',
+        detail: '숙성 후 맑은 액 위주로 걸러내고 보관용 병이나 바이알에 소분합니다.',
+      },
+    ],
   },
   {
     name: '매실',
@@ -169,6 +274,20 @@ const FRUITS: FruitInfo[] = [
       medium: '새콤달콤한 전통 매실주 특유의 균형 잡힌 맛과 향이 살아납니다.',
       low: '도수가 낮아 가볍고 상큼하게 즐기기 좋으나 직사광선을 피해 서늘하게 보관하세요.',
     },
+    steps: [
+      {
+        title: '1단계 · 꼭지 제거 및 완전 건조',
+        detail: '이쑤시개로 꼭지를 떼어낸 뒤 씻어서 물기를 완전히 말립니다.',
+      },
+      {
+        title: '2단계 · 담금주·설탕 투입',
+        detail: '유리병에 매실과 설탕(선택), 담금주를 넣고 밀봉합니다.',
+      },
+      {
+        title: '3단계 · 90일 전후 과실 건짐',
+        detail: '씨앗 성분이 과도해지지 않도록 약 90일째 매실을 건져낸 뒤 숙성합니다.',
+      },
+    ],
   },
   {
     name: '모과',
@@ -187,6 +306,20 @@ const FRUITS: FruitInfo[] = [
       medium: '향긋한 모과 향과 은은한 떫은맛이 어우러져 깊은 풍미를 냅니다.',
       low: '향긋함이 부드럽게 퍼지며 목넘김이 순한 모과주가 됩니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 껍질째 세척 및 건조',
+        detail: '향 성분이 있는 껍질을 유지한 채 씻어 물기를 말립니다.',
+      },
+      {
+        title: '2단계 · 씨 제거 및 얇게 썰기',
+        detail: '씨앗을 제거하고 얇게 편 썰어 유리병에 담습니다.',
+      },
+      {
+        title: '3단계 · 침출 및 과편 건짐',
+        detail: '담금주를 붓고 숙성한 뒤 모과 조각을 건져내고 장기 숙성합니다.',
+      },
+    ],
   },
   {
     name: '무화과',
@@ -205,6 +338,20 @@ const FRUITS: FruitInfo[] = [
       medium: '부드럽고 달콤한 과육의 풍미가 은은하게 녹아듭니다.',
       low: '수분 함량이 높아 순하고 달콤한 디저트 와인 같은 느낌을 줍니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 가벼운 닦기와 손질',
+        detail: '과육이 무너지지 않게 살살 닦고 꼭지를 다듬어 반으로 가릅니다.',
+      },
+      {
+        title: '2단계 · 침출 시작',
+        detail: '유리병에 담고 담금주를 부어 서늘한 곳에 둡니다.',
+      },
+      {
+        title: '3단계 · 조기 건짐 및 여과',
+        detail: '약 60일 전후로 과육을 건져내고 고운 망이나 필터로 걸러 숙성합니다.',
+      },
+    ],
   },
   {
     name: '복분자',
@@ -223,6 +370,20 @@ const FRUITS: FruitInfo[] = [
       medium: '새콤달콤한 복분자 과즙과 술의 조화가 가장 안정적으로 어우러집니다.',
       low: '과즙 비율이 높아 진하고 부드러운 과실주 풍미가 납니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 신속한 세척 및 물기 빼기',
+        detail: '열매가 으깨지지 않게 빠르게 헹군 뒤 물기를 털어냅니다.',
+      },
+      {
+        title: '2단계 · 주정 투입',
+        detail: '유리병에 담고 담금주를 붓습니다.',
+      },
+      {
+        title: '3단계 · 건짐 및 이중 여과',
+        detail: '약 60일 전후 열매를 건져내고 미세 입자를 걸러낸 뒤 숙성합니다.',
+      },
+    ],
   },
   {
     name: '비파',
@@ -241,6 +402,20 @@ const FRUITS: FruitInfo[] = [
       medium: '부드러운 단맛과 은은한 과일 향이 조화롭게 어우러집니다.',
       low: '가볍고 산뜻한 과일 향이 돋보이는 순한 술이 됩니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 솜털 세척 및 건조',
+        detail: '표면 솜털을 부드럽게 씻어내고 물기를 완전히 말립니다.',
+      },
+      {
+        title: '2단계 · 병입 및 침출',
+        detail: '유리병에 비파를 담고 담금주를 붓습니다.',
+      },
+      {
+        title: '3단계 · 120일 전후 건짐',
+        detail: '씨앗 성분이 과도해지기 전 건져내고 맑게 숙성합니다.',
+      },
+    ],
   },
   {
     name: '살구',
@@ -259,6 +434,20 @@ const FRUITS: FruitInfo[] = [
       medium: '달콤새콤한 살구 과즙의 풍미와 부드러운 알코올감이 잘 어울립니다.',
       low: '산뜻하고 가벼운 과일 향이 살아나 부담 없이 즐기기 좋습니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 단단한 과실 선별 및 건조',
+        detail: '무르지 않은 살구를 골라 씻은 뒤 물기를 완전히 제거합니다.',
+      },
+      {
+        title: '2단계 · 침출 시작',
+        detail: '유리병에 담고 담금주를 붓습니다.',
+      },
+      {
+        title: '3단계 · 과육 건짐 및 숙성',
+        detail: '약 90일 무렵 과실을 건져내 탁해짐을 막고 숙성합니다.',
+      },
+    ],
   },
   {
     name: '오디',
@@ -277,6 +466,20 @@ const FRUITS: FruitInfo[] = [
       medium: '부드러운 단맛과 은은한 베리 향이 조화롭게 어우러집니다.',
       low: '과즙이 풍부하게 우러나 달콤하고 순한 과실주가 됩니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 꼭지 정리 및 물기 제거',
+        detail: '오디 꼭지를 정리하고 가볍게 씻어 물기를 말립니다.',
+      },
+      {
+        title: '2단계 · 주정 투입',
+        detail: '유리병에 담고 담금주를 부어 밀봉합니다.',
+      },
+      {
+        title: '3단계 · 건짐 및 여과',
+        detail: '약 60일 전후 열매를 건져내고 거른 뒤 숙성합니다.',
+      },
+    ],
   },
   {
     name: '자두',
@@ -295,6 +498,20 @@ const FRUITS: FruitInfo[] = [
       medium: '새콤달콤한 자두 과즙과 술이 어우러져 화사한 풍미를 냅니다.',
       low: '수분이 많아 도수가 많이 낮아지므로 가볍고 상큼하게 마시기 좋습니다.',
     },
+    steps: [
+      {
+        title: '1단계 · 세척 및 완전 건조',
+        detail: '자두를 깨끗이 씻어 표면에 물기가 남지 않도록 말립니다.',
+      },
+      {
+        title: '2단계 · 침출 시작',
+        detail: '유리병에 자두와 설정한 재료를 넣고 담금주를 붓습니다.',
+      },
+      {
+        title: '3단계 · 90일 뒤 건짐 및 숙성',
+        detail: '약 90일 뒤 씨와 과육을 건져내고 맑은 액을 숙성합니다.',
+      },
+    ],
   },
 ];
 
@@ -325,31 +542,58 @@ const addDays = (dateStr: string, days: number): string => {
   return formatDate(date);
 };
 
-// 담근 날짜로부터 오늘까지 며칠 지났는지 계산
+const diffCalendarDays = (startDateStr: string, endDateStr: string): number | null => {
+  const sParts = startDateStr.split('-').map(Number);
+  const eParts = endDateStr.split('-').map(Number);
+  if (
+    sParts.length !== 3 ||
+    eParts.length !== 3 ||
+    sParts.some(isNaN) ||
+    eParts.some(isNaN)
+  ) {
+    return null;
+  }
+  const sDate = new Date(sParts[0], sParts[1] - 1, sParts[2], 0, 0, 0, 0);
+  const eDate = new Date(eParts[0], eParts[1] - 1, eParts[2], 0, 0, 0, 0);
+  if (isNaN(sDate.getTime()) || isNaN(eDate.getTime())) return null;
+  return Math.floor((eDate.getTime() - sDate.getTime()) / (1000 * 60 * 60 * 24));
+};
+
+const getElapsedDays = (brewDateStr: string, referenceDate: Date = new Date()): number | null => {
+  return diffCalendarDays(brewDateStr, formatDate(referenceDate));
+};
+
 const getElapsedDaysLabel = (brewDateStr: string, referenceDate: Date = new Date()): string => {
-  const parts = brewDateStr.split('-').map(Number);
-  if (parts.length !== 3 || parts.some(isNaN)) return '날짜 확인 필요';
-
-  const brewMidnight = new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
-  if (isNaN(brewMidnight.getTime())) return '날짜 확인 필요';
-
-  const todayMidnight = new Date(
-    referenceDate.getFullYear(),
-    referenceDate.getMonth(),
-    referenceDate.getDate(),
-    0,
-    0,
-    0,
-    0
-  );
-
-  const diffDays = Math.floor(
-    (todayMidnight.getTime() - brewMidnight.getTime()) / (1000 * 60 * 60 * 24)
-  );
-
+  const diffDays = getElapsedDays(brewDateStr, referenceDate);
+  if (diffDays === null) return '날짜 확인 필요';
   if (diffDays === 0) return '오늘 담금 (0일째)';
   if (diffDays > 0) return `담근 지 ${diffDays}일째`;
   return `담금 예정일 ${Math.abs(diffDays)}일 전`;
+};
+
+const getHarvestProgressText = (item: JournalEntry, referenceDate: Date): string | null => {
+  const elapsed = getElapsedDays(item.brewDate, referenceDate);
+  if (elapsed === null) return null;
+
+  const spanDays = diffCalendarDays(item.brewDate, item.harvestDate);
+  const fruitMatch = FRUITS.find(
+    (f) => f.name === item.fruitName || f.liquorName === item.liquorName
+  );
+  const totalDays =
+    spanDays && spanDays > 0 ? spanDays : item.harvestDays ?? fruitMatch?.harvestDays;
+
+  if (!totalDays || totalDays <= 0) return null;
+
+  const pct = Math.max(0, Math.min(100, Math.round((Math.max(0, elapsed) / totalDays) * 100)));
+  const remaining = totalDays - elapsed;
+
+  if (remaining > 0) {
+    return `건지는 날까지 D-${remaining} (${pct}% 진행)`;
+  }
+  if (remaining === 0) {
+    return `오늘이 과일 건지는 날! (100%)`;
+  }
+  return `건짐 권장일 ${Math.abs(remaining)}일 경과 (100%)`;
 };
 
 const sortJournalsByBrewDateAsc = (list: JournalEntry[]): JournalEntry[] => {
@@ -419,10 +663,13 @@ export default function App() {
   const [sugarKg, setSugarKg] = useState(initialFruit.recSugarKg);
   const [brewDate, setBrewDate] = useState(getTodayString());
 
-  // 앱이 열릴 때 기준 현재 날짜(자정 넘겨 다시 열 때도 갱신)
   const [currentDateNow, setCurrentDateNow] = useState<Date>(() => new Date());
 
+  const [recipeModalOpen, setRecipeModalOpen] = useState(false);
+
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarTarget, setCalendarTarget] = useState<CalendarTarget>({ mode: 'brewDate' });
+  const [calendarSelectedDateStr, setCalendarSelectedDateStr] = useState<string>(getTodayString());
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
 
@@ -482,11 +729,28 @@ export default function App() {
     initAppData();
   }, []);
 
-  const openCalendarModal = () => {
-    const base = parseDateString(brewDate);
+  const openCalendarForTarget = (target: CalendarTarget, currentDateStr: string) => {
+    const base = parseDateString(currentDateStr);
+    setCalendarTarget(target);
+    setCalendarSelectedDateStr(currentDateStr);
     setCalYear(base.getFullYear());
     setCalMonth(base.getMonth());
     setCalendarOpen(true);
+  };
+
+  const openBrewDateCalendar = () => {
+    openCalendarForTarget({ mode: 'brewDate' }, brewDate);
+  };
+
+  const openJournalHarvestCalendar = (item: JournalEntry) => {
+    openCalendarForTarget(
+      {
+        mode: 'journalHarvestDate',
+        journalId: item.id,
+        liquorName: item.liquorName,
+      },
+      item.harvestDate
+    );
   };
 
   const calendarDays = useMemo(() => {
@@ -524,10 +788,91 @@ export default function App() {
     }
   };
 
-  const handleSelectCalendarDay = (day: number) => {
-    const picked = new Date(calYear, calMonth, day);
-    setBrewDate(formatDate(picked));
+  const scheduleHarvestNotification = async (
+    liquorName: string,
+    harvestDateStr: string
+  ): Promise<string | undefined> => {
+    try {
+      const hasPermission = await registerForNotificationsAsync();
+      if (!hasPermission) return undefined;
+
+      const parts = harvestDateStr.split('-').map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return undefined;
+
+      const triggerDate = new Date(parts[0], parts[1] - 1, parts[2], 9, 0, 0);
+      if (triggerDate.getTime() <= Date.now()) {
+        return undefined;
+      }
+
+      const notificationId = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: `🍶 ${liquorName} 과일 건지는 날입니다!`,
+          body: `오늘(${harvestDateStr})은 숙성 중인 ${liquorName}의 과일을 걸러내는 추천일입니다.`,
+          sound: true,
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: triggerDate,
+          channelId: 'harvest-reminder',
+        },
+      });
+
+      return notificationId;
+    } catch (e) {
+      console.error('알림 예약 오류:', e);
+      return undefined;
+    }
+  };
+
+  const applyPickedDate = async (pickedDateStr: string) => {
+    if (calendarTarget.mode === 'brewDate') {
+      setBrewDate(pickedDateStr);
+      setCalendarOpen(false);
+      return;
+    }
+
+    const { journalId, liquorName } = calendarTarget;
+    const targetItem = journals.find((j) => j.id === journalId);
+    if (!targetItem) {
+      setCalendarOpen(false);
+      return;
+    }
+
+    if (targetItem.notificationId) {
+      try {
+        await Notifications.cancelScheduledNotificationAsync(targetItem.notificationId);
+      } catch (e) {}
+    }
+
+    const isAlarmOn = targetItem.alarmEnabled ?? Boolean(targetItem.notificationId);
+    let nextNotifId: string | undefined;
+    if (isAlarmOn) {
+      nextNotifId = await scheduleHarvestNotification(liquorName, pickedDateStr);
+    }
+
+    const updatedSpan = diffCalendarDays(targetItem.brewDate, pickedDateStr);
+
+    const updated = journals.map((item) =>
+      item.id === journalId
+        ? {
+            ...item,
+            harvestDate: pickedDateStr,
+            harvestDays:
+              updatedSpan && updatedSpan > 0 ? updatedSpan : item.harvestDays,
+            notificationId: nextNotifId,
+          }
+        : item
+    );
+
+    setJournals(updated);
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    setCurrentDateNow(new Date());
     setCalendarOpen(false);
+  };
+
+  const handleSelectCalendarDay = async (day: number) => {
+    const picked = formatDate(new Date(calYear, calMonth, day));
+    await applyPickedDate(picked);
   };
 
   const handleSelectFruit = (fruit: FruitInfo) => {
@@ -609,42 +954,6 @@ export default function App() {
     };
   }, [fruitKg, liquorL, baseAbv, sugarKg, selectedFruit, brewDate]);
 
-  const scheduleHarvestNotification = async (
-    liquorName: string,
-    harvestDateStr: string
-  ): Promise<string | undefined> => {
-    try {
-      const hasPermission = await registerForNotificationsAsync();
-      if (!hasPermission) return undefined;
-
-      const parts = harvestDateStr.split('-').map(Number);
-      if (parts.length !== 3 || parts.some(isNaN)) return undefined;
-
-      const triggerDate = new Date(parts[0], parts[1] - 1, parts[2], 9, 0, 0);
-      if (triggerDate.getTime() <= Date.now()) {
-        return undefined;
-      }
-
-      const notificationId = await Notifications.scheduleNotificationAsync({
-        content: {
-          title: `🍶 ${liquorName} 과일 건지는 날입니다!`,
-          body: `오늘(${harvestDateStr})은 숙성 중인 ${liquorName}의 과일을 걸러내는 추천일입니다.`,
-          sound: true,
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: triggerDate,
-          channelId: 'harvest-reminder',
-        },
-      });
-
-      return notificationId;
-    } catch (e) {
-      console.error('알림 예약 오류:', e);
-      return undefined;
-    }
-  };
-
   const handleToggleItemAlarm = async (target: JournalEntry) => {
     const currentlyActive = target.alarmEnabled ?? Boolean(target.notificationId);
 
@@ -714,6 +1023,7 @@ export default function App() {
       fruitName: selectedFruit.name,
       brewDate: brewDate.trim(),
       harvestDate: calcResult.harvestDate,
+      harvestDays: selectedFruit.harvestDays,
       baseAbv: parseFloat(baseAbv) || 0,
       expectedAbv: calcResult.finalAbv,
       expectedVolume: calcResult.finalVolume,
@@ -787,6 +1097,13 @@ export default function App() {
     setEditingJournalId(null);
   };
 
+  const calendarModalTitle =
+    calendarTarget.mode === 'brewDate'
+      ? '담근 날짜 선택'
+      : `${calendarTarget.liquorName} 건지는 날 설정`;
+
+  const activeFruitImage = FRUIT_IMAGES[selectedFruit.name];
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#F6F7F4" />
@@ -803,7 +1120,13 @@ export default function App() {
           <Text style={styles.menuIcon}>☰</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>담금주 계산기</Text>
-        <View style={{ width: 40 }} />
+        <TouchableOpacity
+          style={styles.recipeHeaderBtn}
+          onPress={() => setRecipeModalOpen(true)}
+          activeOpacity={0.75}
+        >
+          <Text style={styles.recipeHeaderBtnText}>레시피</Text>
+        </TouchableOpacity>
       </View>
 
       <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
@@ -862,7 +1185,37 @@ export default function App() {
         </View>
 
         <View style={styles.formCard}>
-          <Text style={styles.inputLabel}>과일 종류 선택 (선택 시 1kg 기준 추천 레시피 적용)</Text>
+          <View style={styles.fruitHeaderRow}>
+            <Text style={styles.inputLabelNoMargin}>
+              과일 종류 선택 (1kg 기준 추천 레시피)
+            </Text>
+            <TouchableOpacity
+              style={styles.stepGuideLinkBtn}
+              onPress={() => setRecipeModalOpen(true)}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.stepGuideLinkText}>📖 단계별 만드는 법</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.fruitPreviewRow}>
+            <View style={styles.fruitThumbBox}>
+              {activeFruitImage ? (
+                <Image
+                  source={activeFruitImage}
+                  style={styles.fruitThumbImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Text style={styles.fruitThumbPlaceholder}>🍶</Text>
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.fruitPreviewName}>{selectedFruit.liquorName}</Text>
+              <Text style={styles.fruitPreviewSeason}>제철·판매철: {selectedFruit.season}</Text>
+            </View>
+          </View>
+
           <TouchableOpacity
             style={styles.dropdownButton}
             onPress={() => setFruitDropdownOpen(!fruitDropdownOpen)}
@@ -870,7 +1223,10 @@ export default function App() {
           >
             <View>
               <Text style={styles.dropdownButtonText}>{selectedFruit.name}</Text>
-              <Text style={styles.selectedSeasonText}>제철·판매철: {selectedFruit.season}</Text>
+              <Text style={styles.selectedSeasonText}>
+                추천 {selectedFruit.recLiquorL}L · {selectedFruit.recAbv}도 · 숙성{' '}
+                {selectedFruit.harvestDays}일
+              </Text>
             </View>
             <Text style={styles.dropdownArrow}>{fruitDropdownOpen ? '▲' : '▼'}</Text>
           </TouchableOpacity>
@@ -960,14 +1316,14 @@ export default function App() {
           <View style={styles.dateRow}>
             <TouchableOpacity
               style={[styles.dateInput, styles.dateDisplayBtn]}
-              onPress={openCalendarModal}
+              onPress={openBrewDateCalendar}
               activeOpacity={0.8}
             >
               <Text style={styles.dateDisplayText}>{brewDate}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.calendarBtn}
-              onPress={openCalendarModal}
+              onPress={openBrewDateCalendar}
               activeOpacity={0.8}
             >
               <Text style={styles.calendarBtnText}>📅 달력</Text>
@@ -1002,7 +1358,83 @@ export default function App() {
         </View>
       </ScrollView>
 
-      {/* 달력 모달 */}
+      {/* 전 과일 13종 단계별 만드는 법 모달 */}
+      <Modal
+        visible={recipeModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRecipeModalOpen(false)}
+      >
+        <View style={styles.modalCenterOverlay}>
+          <View style={styles.recipeModalCard}>
+            <View style={styles.recipeModalHeader}>
+              <View>
+                <Text style={styles.recipeModalTitle}>
+                  📖 {selectedFruit.liquorName} 만드는 법
+                </Text>
+                <Text style={styles.recipeModalSub}>
+                  추천 {selectedFruit.recLiquorL}L / {selectedFruit.recAbv}도 / 설탕{' '}
+                  {selectedFruit.recSugarKg}kg · {selectedFruit.harvestDays}일
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setRecipeModalOpen(false)}
+                style={styles.recipeCloseBtn}
+              >
+                <Text style={styles.recipeCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.recipeChipsScroll} horizontal showsHorizontalScrollIndicator={false}>
+              {FRUITS.map((fruit) => {
+                const active = fruit.name === selectedFruit.name;
+                return (
+                  <TouchableOpacity
+                    key={fruit.name}
+                    style={[styles.recipeChip, active && styles.recipeChipActive]}
+                    onPress={() => handleSelectFruit(fruit)}
+                  >
+                    <Text style={[styles.recipeChipText, active && styles.recipeChipTextActive]}>
+                      {fruit.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <ScrollView style={styles.recipeStepsScroll}>
+              {activeFruitImage ? (
+                <Image
+                  source={activeFruitImage}
+                  style={styles.recipeBannerImage}
+                  resizeMode="cover"
+                />
+              ) : null}
+
+              {selectedFruit.steps.map((step, index) => (
+                <View key={index} style={styles.stepCard}>
+                  <Text style={styles.stepTitle}>{step.title}</Text>
+                  <Text style={styles.stepDetail}>{step.detail}</Text>
+                </View>
+              ))}
+
+              <View style={styles.stepCautionCard}>
+                <Text style={styles.stepCautionTitle}>⚠️ 안전·보관 참고</Text>
+                <Text style={styles.stepCautionText}>{selectedFruit.caution}</Text>
+              </View>
+            </ScrollView>
+
+            <TouchableOpacity
+              style={styles.recipeDoneBtn}
+              onPress={() => setRecipeModalOpen(false)}
+            >
+              <Text style={styles.recipeDoneBtnText}>계산기로 돌아가기</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 달력 모달 (담근 날짜 / 숙성일지 과일 건지는 날 공용) */}
       <Modal
         visible={calendarOpen}
         transparent
@@ -1011,6 +1443,7 @@ export default function App() {
       >
         <View style={styles.modalCenterOverlay}>
           <View style={styles.calendarModalCard}>
+            <Text style={styles.calendarSubBanner}>{calendarModalTitle}</Text>
             <View style={styles.calendarHeader}>
               <TouchableOpacity onPress={handlePrevMonth} style={styles.calNavBtn}>
                 <Text style={styles.calNavText}>◀</Text>
@@ -1044,7 +1477,7 @@ export default function App() {
                   return <View key={`empty-${index}`} style={styles.dayCell} />;
                 }
                 const cellDateStr = formatDate(new Date(calYear, calMonth, day));
-                const isSelected = cellDateStr === brewDate;
+                const isSelected = cellDateStr === calendarSelectedDateStr;
                 const isToday = cellDateStr === getTodayString();
 
                 return (
@@ -1075,10 +1508,7 @@ export default function App() {
             <View style={styles.calendarFooter}>
               <TouchableOpacity
                 style={styles.calTodaySelectBtn}
-                onPress={() => {
-                  setBrewDate(getTodayString());
-                  setCalendarOpen(false);
-                }}
+                onPress={() => applyPickedDate(getTodayString())}
               >
                 <Text style={styles.calTodaySelectText}>오늘 날짜 선택</Text>
               </TouchableOpacity>
@@ -1162,6 +1592,7 @@ export default function App() {
                   const sugarVal = item.sugarKg ?? '0';
                   const isItemAlarmOn = item.alarmEnabled ?? Boolean(item.notificationId);
                   const elapsedLabel = getElapsedDaysLabel(item.brewDate, currentDateNow);
+                  const progressText = getHarvestProgressText(item, currentDateNow);
 
                   return (
                     <View key={item.id} style={styles.journalCard}>
@@ -1189,7 +1620,6 @@ export default function App() {
                             <Text style={styles.boldText}>{item.expectedAbv}%</Text>
                           </Text>
 
-                          {/* 과일 건지는 날 + 각 항목별 종 모양 알림 토글 */}
                           <View style={styles.harvestLineRow}>
                             <Text style={styles.journalDetailLine}>
                               • 과일 건지는 날:{' '}
@@ -1210,12 +1640,23 @@ export default function App() {
                                 🔔
                               </Text>
                             </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.inlineCalendarBtn}
+                              onPress={() => openJournalHarvestCalendar(item)}
+                              activeOpacity={0.75}
+                              hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+                            >
+                              <Text style={styles.inlineCalendarIcon}>📅</Text>
+                            </TouchableOpacity>
                           </View>
 
-                          {/* 건지는 날 밑에 담근 날짜로부터 며칠 지났는지 자동 표시 */}
                           <Text style={styles.elapsedDaysLine}>
                             • 숙성 경과: <Text style={styles.elapsedDaysValue}>{elapsedLabel}</Text>
                           </Text>
+
+                          {progressText ? (
+                            <Text style={styles.progressLine}>• 진행 상황: {progressText}</Text>
+                          ) : null}
 
                           <Text style={styles.journalDetailSub}>
                             (과일 {item.fruitKg}kg / 술 {item.liquorL}L / 설탕 {sugarVal}kg /
@@ -1298,6 +1739,17 @@ const styles = StyleSheet.create({
     fontSize: 19,
     fontWeight: '700',
     color: '#2C3E2D',
+  },
+  recipeHeaderBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#E6EFE8',
+  },
+  recipeHeaderBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#2E5A36',
   },
   container: {
     flex: 1,
@@ -1409,6 +1861,69 @@ const styles = StyleSheet.create({
     padding: 18,
     borderWidth: 1,
     borderColor: '#E5E8E0',
+  },
+  fruitHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  inputLabelNoMargin: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#374138',
+  },
+  stepGuideLinkBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#FFF8F0',
+    borderWidth: 1,
+    borderColor: '#F5D6B8',
+  },
+  stepGuideLinkText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#C05621',
+  },
+  fruitPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#F8FAF6',
+    borderWidth: 1,
+    borderColor: '#E6ECE2',
+  },
+  fruitThumbBox: {
+    width: 54,
+    height: 54,
+    borderRadius: 10,
+    backgroundColor: '#E6EFE8',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  fruitThumbImage: {
+    width: '100%',
+    height: '100%',
+  },
+  fruitThumbPlaceholder: {
+    fontSize: 24,
+  },
+  fruitPreviewName: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#222222',
+  },
+  fruitPreviewSeason: {
+    fontSize: 12,
+    color: '#2E5A36',
+    marginTop: 2,
+    fontWeight: '500',
   },
   inputLabel: {
     fontSize: 14,
@@ -1592,6 +2107,124 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
   },
+  recipeModalCard: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '84%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 18,
+    elevation: 6,
+  },
+  recipeModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#ECEFE8',
+  },
+  recipeModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#222222',
+  },
+  recipeModalSub: {
+    fontSize: 12,
+    color: '#5C6F5E',
+    marginTop: 3,
+  },
+  recipeCloseBtn: {
+    padding: 4,
+  },
+  recipeCloseText: {
+    fontSize: 20,
+    color: '#666666',
+  },
+  recipeChipsScroll: {
+    marginTop: 10,
+    marginBottom: 10,
+    maxHeight: 38,
+  },
+  recipeChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: '#F2F5EF',
+    marginRight: 6,
+  },
+  recipeChipActive: {
+    backgroundColor: '#2E5A36',
+  },
+  recipeChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#374138',
+  },
+  recipeChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  recipeStepsScroll: {
+    maxHeight: 340,
+  },
+  recipeBannerImage: {
+    width: '100%',
+    height: 170,
+    borderRadius: 12,
+    marginBottom: 12,
+  },
+  stepCard: {
+    backgroundColor: '#F8FAF6',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E5E8E0',
+  },
+  stepTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#2E5A36',
+    marginBottom: 4,
+  },
+  stepDetail: {
+    fontSize: 13,
+    color: '#333333',
+    lineHeight: 19,
+  },
+  stepCautionCard: {
+    backgroundColor: '#FFF8F6',
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 4,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#F5D0C5',
+  },
+  stepCautionTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#B91C1C',
+    marginBottom: 3,
+  },
+  stepCautionText: {
+    fontSize: 12.5,
+    color: '#4A2525',
+    lineHeight: 18,
+  },
+  recipeDoneBtn: {
+    marginTop: 10,
+    backgroundColor: '#2E5A36',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  recipeDoneBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
   calendarModalCard: {
     width: '100%',
     maxWidth: 350,
@@ -1599,6 +2232,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 18,
     elevation: 6,
+  },
+  calendarSubBanner: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#2E5A36',
+    marginBottom: 6,
+    textAlign: 'center',
   },
   calendarHeader: {
     flexDirection: 'row',
@@ -1848,6 +2488,7 @@ const styles = StyleSheet.create({
   harvestLineRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   bellToggleBtn: {
@@ -1866,6 +2507,16 @@ const styles = StyleSheet.create({
     opacity: 0.45,
     color: '#9CA3AF',
   },
+  inlineCalendarBtn: {
+    marginBottom: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: '#F0F4EE',
+  },
+  inlineCalendarIcon: {
+    fontSize: 15,
+  },
   elapsedDaysLine: {
     fontSize: 13.5,
     color: '#2E5A36',
@@ -1875,6 +2526,12 @@ const styles = StyleSheet.create({
   elapsedDaysValue: {
     fontWeight: '800',
     color: '#2E5A36',
+  },
+  progressLine: {
+    fontSize: 13,
+    color: '#7C4A1E',
+    marginBottom: 5,
+    fontWeight: '600',
   },
   journalDetailSub: {
     fontSize: 12,
