@@ -15,7 +15,6 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
-// 앱이 켜져 있을 때도 상단바 알림이 표시되도록 설정
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -31,7 +30,8 @@ interface FruitInfo {
   recLiquorL: string;      // 1kg 기준 추천 담금주 용량 (L)
   recAbv: string;          // 1kg 기준 추천 담금주 도수 (%)
   recSugarKg: string;      // 1kg 기준 추천 설탕량 (kg)
-  moistureRate: number;    // 과일 수분 용출 비율 (kg당 L 환산 근사치)
+  bulkVolumePerKg: number; // 과일 1kg이 병 속에서 차지하는 실제 부피 (L/kg)
+  moistureRate: number;    // 과일 수분 용출 비율 (L/kg)
   harvestDays: number;     // 권장 과일 건지는 일수
   caution: string;         // 과일 고유 주의점
   flavorProfile: {
@@ -56,8 +56,9 @@ interface JournalEntry {
 }
 
 const STORAGE_KEY = '@fruit_liquor_journal_v2';
+const LEGACY_KEYS = ['@fruit_liquor_journal_v1', '@fruit_liquor_journal'];
 
-// 가나다순 정렬된 과일 데이터 (13종: 건대추, 금귤 추가 + 제철 + 1kg 추천 레시피)
+// 가나다순 정렬된 과일 데이터 (13종 + 과일별 실제 부피 반영)
 const FRUITS: FruitInfo[] = [
   {
     name: '개복숭아',
@@ -66,6 +67,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '35',
     recSugarKg: '0.1',
+    bulkVolumePerKg: 1.15,
     moistureRate: 0.55,
     harvestDays: 90,
     caution: '표면의 잔털을 베이킹소다나 굵은소금으로 깨끗이 씻어 물기를 완전히 말린 뒤 담그세요. 씨앗 속 아미그달린 성분이 과도하게 우러나지 않도록 90~100일 뒤에는 반드시 열매를 건져내야 합니다.',
@@ -82,9 +84,10 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '4.0',
     recAbv: '50',
     recSugarKg: '0',
+    bulkVolumePerKg: 2.1, // 건조되어 가볍고 부피가 큼 (약 450~500g = 1L 부피)
     moistureRate: 0.05,
     harvestDays: 180,
-    caution: '건대추는 수분이 거의 없어 술을 많이 흡수하므로 용량을 넉넉히 잡으세요. 겉주름 사이 먼지를 젖은 행주로 닦거나 빠르게 헹군 뒤 하루 이상 바짝 말려야 곰팡이나 탁해짐을 막을 수 있습니다.',
+    caution: '건대추는 무게 대비 부피가 크고 술을 흡수하므로 여유 있는 병을 선택하세요. 겉주름 사이 먼지를 젖은 행주로 닦거나 빠르게 헹군 뒤 하루 이상 바짝 말려야 곰팡이나 탁해짐을 막을 수 있습니다.',
     flavorProfile: {
       high: '설탕 없이도 건대추 특유의 농축된 단맛과 깊은 한방·캐러멜 풍미가 묵직하고 진하게 우러납니다.',
       medium: '구수하고 달큰한 대추 향이 부드럽게 배어나 목넘김이 편안합니다.',
@@ -98,6 +101,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '35',
     recSugarKg: '0.15',
+    bulkVolumePerKg: 1.15,
     moistureRate: 0.5,
     harvestDays: 90,
     caution: '껍질째 담그므로 잔류 농약 제거를 위해 식초물이나 베이킹소다로 꼼꼼히 세척 후 물기를 완벽히 제거하세요. 이쑤시개로 2~3군데 구멍을 내거나 반으로 자르면 향이 훨씬 잘 우러납니다.',
@@ -114,6 +118,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '2.0',
     recAbv: '35',
     recSugarKg: '0',
+    bulkVolumePerKg: 1.35,
     moistureRate: 0.25,
     harvestDays: 180,
     caution: '생대추는 흠집이나 벌레 먹은 부분을 철저히 골라내야 숙성 중 과육이 무르거나 술이 탁해지지 않습니다. 포크나 칼집을 살짝 내어 담그면 추출이 잘 됩니다.',
@@ -130,6 +135,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '2.0',
     recAbv: '50',
     recSugarKg: '0',
+    bulkVolumePerKg: 1.05,
     moistureRate: 0.65,
     harvestDays: 180,
     caution: '돌배 씨앗에는 미량의 시안화합물(아미그달린)이 있으므로 통째로 6개월 이상 오래 두지 말거나, 씨방(심지)을 제거하고 과육과 껍질 위주로 담그면 떫은맛 없이 깔끔하게 숙성됩니다.',
@@ -146,6 +152,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '35',
     recSugarKg: '0.2',
+    bulkVolumePerKg: 1.1,
     moistureRate: 0.6,
     harvestDays: 90,
     caution: '꼭지(이물질)를 이쑤시개로 반드시 제거해야 쓴맛과 탁해짐을 줄일 수 있습니다. 또한 씨앗의 아미그달린 성분이 우러나지 않도록 담근 지 90~100일째에는 매실을 꼭 건져내세요.',
@@ -162,6 +169,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '2.0',
     recAbv: '35',
     recSugarKg: '0.2',
+    bulkVolumePerKg: 1.1,
     moistureRate: 0.35,
     harvestDays: 120,
     caution: '껍질 표면의 끈적한 정유 성분에 좋은 향이 모여 있으므로 껍질을 벗기지 말고 가볍게 씻어 물기를 말린 뒤 얇게 편 썰어 담그세요. 씨앗은 떫은맛이 강하므로 제거하는 것이 좋습니다.',
@@ -178,6 +186,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '35',
     recSugarKg: '0',
+    bulkVolumePerKg: 1.15,
     moistureRate: 0.65,
     harvestDays: 60,
     caution: '무화과는 과육이 매우 연해 쉽게 부서지고 술이 탁해질 수 있습니다. 물로 오래 씻지 말고 젖은 키친타월로 닦은 뒤 꼭지를 자르고 반으로만 갈라 담그며, 60일 전후로 빠르게 걸러주세요.',
@@ -194,6 +203,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '30',
     recSugarKg: '0.15',
+    bulkVolumePerKg: 1.15,
     moistureRate: 0.7,
     harvestDays: 60,
     caution: '열매가 무르기 쉬우므로 흐르는 물에 재빨리 헹군 뒤 채반에서 물기를 충분히 빼주세요. 수분 함량이 매우 높아 도수가 크게 떨어지므로 30도 이상 담금주를 쓰는 것이 안전합니다.',
@@ -210,6 +220,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '35',
     recSugarKg: '0.1',
+    bulkVolumePerKg: 1.15,
     moistureRate: 0.55,
     harvestDays: 120,
     caution: '비파 껍질의 솜털을 부드럽게 닦아내고 물기를 말린 뒤 담그세요. 씨앗을 함께 넣으면 아몬드 비슷한 향이 나지만 오래 두면 아미그달린이 우러나므로 3~4개월 뒤에는 꼭 건져내세요.',
@@ -226,6 +237,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '35',
     recSugarKg: '0.15',
+    bulkVolumePerKg: 1.15,
     moistureRate: 0.6,
     harvestDays: 90,
     caution: '너무 물렁하게 완숙된 살구는 숙성 중 과육이 풀어져 술이 탁해집니다. 단단하고 향이 좋은 살구를 골라 물기를 완전히 말린 뒤 담그고, 90일 무렵에 열매를 건져내세요.',
@@ -242,6 +254,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '30',
     recSugarKg: '0.1',
+    bulkVolumePerKg: 1.15,
     moistureRate: 0.7,
     harvestDays: 60,
     caution: '오디는 수분이 많고 당도가 높아 저도수로 담그면 발효·변질되기 쉽습니다. 30도 이상 담금주를 사용하고, 꼭지 부분을 다듬은 뒤 물기를 잘 말려 담그세요.',
@@ -258,6 +271,7 @@ const FRUITS: FruitInfo[] = [
     recLiquorL: '1.8',
     recAbv: '35',
     recSugarKg: '0.15',
+    bulkVolumePerKg: 1.05,
     moistureRate: 0.7,
     harvestDays: 90,
     caution: '자두는 과즙(수분)이 매우 많아 최종 도수가 크게 낮아집니다. 25도 이하 술로 담그면 변질 위험이 높으니 반드시 35도 이상 담금주를 사용하고, 90일 뒤 씨와 과육을 건져내세요.',
@@ -269,12 +283,22 @@ const FRUITS: FruitInfo[] = [
   },
 ];
 
-const getTodayString = () => {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+const formatDate = (date: Date): string => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+};
+
+const getTodayString = () => formatDate(new Date());
+
+const parseDateString = (dateStr: string): Date => {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length === 3 && !parts.some(isNaN)) {
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    if (!isNaN(d.getTime())) return d;
+  }
+  return new Date();
 };
 
 const addDays = (dateStr: string, days: number): string => {
@@ -283,13 +307,41 @@ const addDays = (dateStr: string, days: number): string => {
   const date = new Date(parts[0], parts[1] - 1, parts[2]);
   if (isNaN(date.getTime())) return '날짜 형식 확인 필요';
   date.setDate(date.getDate() + days);
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return formatDate(date);
 };
 
-// 안드로이드 상단바 알림 채널 및 권한 요청
+// 과일 부피 + 술 부피 + 설탕 부피 기반 시중 담금주병 규격 추천
+const getBottleRecommendation = (
+  fruitVolL: number,
+  liquorVolL: number,
+  sugarVolL: number
+): { totalFillL: string; recommendation: string } => {
+  const rawTotalL = fruitVolL + liquorVolL + sugarVolL;
+  // 발효/가스 팽창 및 병 흔들기(교반) 여유 공간 18% 확보
+  const requiredJarL = rawTotalL * 1.18;
+
+  const standardJars = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 8, 10, 12, 15, 20];
+  const matched = standardJars.find((size) => size >= requiredJarL);
+
+  let recommendation = '';
+  if (matched) {
+    // 꽉 차는 편이면 한 단계 위 규격도 함께 안내
+    const nextIdx = standardJars.indexOf(matched) + 1;
+    if (matched - rawTotalL < rawTotalL * 0.22 && nextIdx < standardJars.length) {
+      recommendation = `${matched}L (여유 있게 담그려면 ${standardJars[nextIdx]}L) 유리병 권장`;
+    } else {
+      recommendation = `${matched}L 유리병 권장`;
+    }
+  } else {
+    recommendation = `${Math.ceil(requiredJarL)}L 이상 대형 유리병 권장`;
+  }
+
+  return {
+    totalFillL: rawTotalL.toFixed(2),
+    recommendation,
+  };
+};
+
 async function registerForNotificationsAsync() {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('harvest-reminder', {
@@ -310,7 +362,6 @@ async function registerForNotificationsAsync() {
 }
 
 export default function App() {
-  // 초기 기본 과일 (매실)
   const initialFruit = FRUITS.find((f) => f.name === '매실') || FRUITS[0];
 
   const [selectedFruit, setSelectedFruit] = useState<FruitInfo>(initialFruit);
@@ -321,6 +372,11 @@ export default function App() {
   const [sugarKg, setSugarKg] = useState(initialFruit.recSugarKg);
   const [brewDate, setBrewDate] = useState(getTodayString());
 
+  // 1. 달력 모달 상태
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calYear, setCalYear] = useState(() => new Date().getFullYear());
+  const [calMonth, setCalMonth] = useState(() => new Date().getMonth()); // 0~11
+
   // 팁 펼치기 상태
   const [tipExpanded, setTipExpanded] = useState(false);
 
@@ -329,24 +385,94 @@ export default function App() {
   const [journals, setJournals] = useState<JournalEntry[]>([]);
   const [expandedJournalIds, setExpandedJournalIds] = useState<Record<string, boolean>>({});
 
-  // 앱 시작 시 알림 채널 준비 및 저장된 일지 불러오기
+  // 2. 앱 업데이트 후에도 기존 저장된 숙성일지 목록 유지 및 마이그레이션
   useEffect(() => {
     registerForNotificationsAsync();
 
-    const loadJournals = async () => {
+    const loadAndMigrateJournals = async () => {
       try {
-        const saved = await AsyncStorage.getItem(STORAGE_KEY);
-        if (saved) {
-          setJournals(JSON.parse(saved));
+        const currentSaved = await AsyncStorage.getItem(STORAGE_KEY);
+        let mergedList: JournalEntry[] = currentSaved ? JSON.parse(currentSaved) : [];
+        let migrated = false;
+
+        // 이전 버전 스토리지 키에 데이터가 남아 있다면 가져와서 병합
+        for (const oldKey of LEGACY_KEYS) {
+          const oldData = await AsyncStorage.getItem(oldKey);
+          if (oldData) {
+            const parsedOld: JournalEntry[] = JSON.parse(oldData);
+            if (Array.isArray(parsedOld) && parsedOld.length > 0) {
+              const existingIds = new Set(mergedList.map((item) => item.id));
+              const uniqueOld = parsedOld.filter((item) => !existingIds.has(item.id));
+              if (uniqueOld.length > 0) {
+                mergedList = [...mergedList, ...uniqueOld];
+                migrated = true;
+              }
+            }
+          }
         }
+
+        if (migrated) {
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(mergedList));
+        }
+        setJournals(mergedList);
       } catch (e) {
         console.error('숙성일지 불러오기 실패:', e);
       }
     };
-    loadJournals();
+    loadAndMigrateJournals();
   }, []);
 
-  // 2. 과일 선택 시 1kg 기준 추천 레시피(용량, 도수, 설탕)로 자동 변경
+  // 달력 열기
+  const openCalendarModal = () => {
+    const base = parseDateString(brewDate);
+    setCalYear(base.getFullYear());
+    setCalMonth(base.getMonth());
+    setCalendarOpen(true);
+  };
+
+  // 달력 날짜 배열 생성
+  const calendarDays = useMemo(() => {
+    const firstDayOfWeek = new Date(calYear, calMonth, 1).getDay(); // 0(일)~6(토)
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const cells: (number | null)[] = [];
+
+    for (let i = 0; i < firstDayOfWeek; i++) {
+      cells.push(null);
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push(d);
+    }
+    while (cells.length % 7 !== 0) {
+      cells.push(null);
+    }
+    return cells;
+  }, [calYear, calMonth]);
+
+  const handlePrevMonth = () => {
+    if (calMonth === 0) {
+      setCalYear((y) => y - 1);
+      setCalMonth(11);
+    } else {
+      setCalMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (calMonth === 11) {
+      setCalYear((y) => y + 1);
+      setCalMonth(0);
+    } else {
+      setCalMonth((m) => m + 1);
+    }
+  };
+
+  const handleSelectCalendarDay = (day: number) => {
+    const picked = new Date(calYear, calMonth, day);
+    setBrewDate(formatDate(picked));
+    setCalendarOpen(false);
+  };
+
+  // 과일 선택 시 1kg 기준 추천 레시피 적용
   const handleSelectFruit = (fruit: FruitInfo) => {
     setSelectedFruit(fruit);
     setFruitKg('1.0');
@@ -356,7 +482,7 @@ export default function App() {
     setFruitDropdownOpen(false);
   };
 
-  // 계산 결과 (예상 최종 도수, 예상량, 병 권장, 설탕 반영 예상 맛, 주의점)
+  // 계산 결과
   const calcResult = useMemo(() => {
     const fKg = parseFloat(fruitKg) || 0;
     const lL = parseFloat(liquorL) || 0;
@@ -365,7 +491,7 @@ export default function App() {
 
     // 순수 알코올 양 (L)
     const pureAlcohol = lL * (abv / 100);
-    // 과일에서 용출되는 수분(L) + 설탕 용해 부피(kg당 약 0.62L)
+    // 과일 수분 용출량(L) + 설탕 용해 부피(kg당 약 0.62L)
     const extractedWater = fKg * selectedFruit.moistureRate;
     const sugarVolume = sKg * 0.62;
 
@@ -374,16 +500,9 @@ export default function App() {
     // 예상 최종 도수 (%)
     const finalAbvNum = finalVolume > 0 ? (pureAlcohol / finalVolume) * 100 : 0;
 
-    // 담금주병 권장 용량 계산
-    const totalRawVolume = fKg * 1.1 + lL + sugarVolume;
-    const recommendedMinL = totalRawVolume * 1.2;
-    let bottleRecommendation = '';
-    if (recommendedMinL <= 1.5) bottleRecommendation = '1.5L ~ 2L 유리병 권장';
-    else if (recommendedMinL <= 2.5) bottleRecommendation = '2.5L ~ 3L 유리병 권장';
-    else if (recommendedMinL <= 3.5) bottleRecommendation = '3.5L ~ 4L 유리병 권장';
-    else if (recommendedMinL <= 4.5) bottleRecommendation = '4.5L ~ 5L 유리병 권장';
-    else if (recommendedMinL <= 7.5) bottleRecommendation = '8L 유리병 권장';
-    else bottleRecommendation = `${Math.ceil(recommendedMinL)}L 이상 대형 유리병 권장`;
+    // 3. 과일 실제 부피 + 술 부피 + 설탕 부피 기반 병 추천
+    const fruitActualVolume = fKg * selectedFruit.bulkVolumePerKg;
+    const jarInfo = getBottleRecommendation(fruitActualVolume, lL, sugarVolume);
 
     // 도수에 따른 기본 맛 표현
     let baseFlavor = selectedFruit.flavorProfile.medium;
@@ -393,7 +512,7 @@ export default function App() {
       baseFlavor = selectedFruit.flavorProfile.low;
     }
 
-    // 설탕 추가량에 따른 맛 변화 문구 결합
+    // 설탕 추가량에 따른 맛 변화 문구
     const sugarRatioToFruit = fKg > 0 ? sKg / fKg : 0;
     let sugarFlavorNote = '';
     if (sKg <= 0) {
@@ -407,7 +526,7 @@ export default function App() {
       sugarFlavorNote = `설탕 비율(${Math.round(sugarRatioToFruit * 100)}%)이 높아 묵직하고 달콤한 리큐르 스타일이 되며, 얼음이나 탄산수를 타서 마시기에 아주 좋습니다.`;
     }
 
-    // 주의점 생성 (도수 위험 + 설탕/과일 비율 + 과일 고유 주의사항)
+    // 주의점 생성
     const cautionList: string[] = [];
     if (finalAbvNum > 0 && finalAbvNum < 20) {
       cautionList.push(
@@ -432,14 +551,16 @@ export default function App() {
     return {
       finalAbv: finalAbvNum.toFixed(1),
       finalVolume: finalVolume.toFixed(2),
-      bottleRecommendation,
+      fruitActualVolume: fruitActualVolume.toFixed(2),
+      sugarVolume: sugarVolume.toFixed(2),
+      totalFillL: jarInfo.totalFillL,
+      bottleRecommendation: jarInfo.recommendation,
       expectedTaste: `${baseFlavor}\n\n${sugarFlavorNote}`,
       cautionText: cautionList.join('\n\n'),
       harvestDate,
     };
   }, [fruitKg, liquorL, baseAbv, sugarKg, selectedFruit, brewDate]);
 
-  // 거르는 날(건지는 날) 상단바 알림 예약하기
   const scheduleHarvestNotification = async (
     liquorName: string,
     harvestDateStr: string
@@ -451,10 +572,7 @@ export default function App() {
       const parts = harvestDateStr.split('-').map(Number);
       if (parts.length !== 3 || parts.some(isNaN)) return undefined;
 
-      // 거르는 날 오전 9시 0분 설정
       const triggerDate = new Date(parts[0], parts[1] - 1, parts[2], 9, 0, 0);
-
-      // 이미 지난 날짜라면 알림 예약 생략
       if (triggerDate.getTime() <= Date.now()) {
         return undefined;
       }
@@ -479,10 +597,9 @@ export default function App() {
     }
   };
 
-  // 숙성일지 저장하기
   const handleSaveJournal = async () => {
     if (!brewDate.trim()) {
-      Alert.alert('알림', '담근 날짜를 입력해 주세요.');
+      Alert.alert('알림', '담근 날짜를 선택해 주세요.');
       return;
     }
 
@@ -521,7 +638,6 @@ export default function App() {
     }
   };
 
-  // 숙성일지 항목 삭제 (예약된 알림도 함께 취소)
   const handleDeleteJournal = (item: JournalEntry) => {
     Alert.alert('기록 삭제', '이 숙성일지 기록과 예약된 알림을 삭제할까요?', [
       { text: '취소', style: 'cancel' },
@@ -594,16 +710,22 @@ export default function App() {
 
           {tipExpanded && (
             <View style={styles.tipContentBox}>
-              {/* 담금주병 권장 */}
+              {/* 3. 정밀 계산된 담금주병 권장 */}
               <View style={styles.tipSection}>
                 <Text style={styles.tipSectionTitle}>🫙 담금주병 권장</Text>
                 <Text style={styles.tipSectionText}>
-                  현재 재료량(과일 {fruitKg || 0}kg + 술 {liquorL || 0}L) 기준{' '}
-                  <Text style={styles.boldText}>{calcResult.bottleRecommendation}</Text>
+                  • 차지하는 총 부피: 약 <Text style={styles.boldText}>{calcResult.totalFillL}L</Text>
+                  {'\n'}
+                  <Text style={styles.volumeBreakdownText}>
+                    (과일 부피 약 {calcResult.fruitActualVolume}L + 술 {liquorL || 0}L + 설탕{' '}
+                    {calcResult.sugarVolume}L)
+                  </Text>
+                  {'\n'}• 추천 병 크기:{' '}
+                  <Text style={styles.highlightText}>{calcResult.bottleRecommendation}</Text>
                 </Text>
               </View>
 
-              {/* 예상되는 맛 (도수 + 설탕 반영) */}
+              {/* 예상되는 맛 */}
               <View style={[styles.tipSection, styles.tipSectionDivider]}>
                 <Text style={styles.tipSectionTitle}>
                   🥂 예상되는 맛 ({selectedFruit.name} · {baseAbv || 0}도 · 설탕 {sugarKg || 0}kg)
@@ -622,7 +744,7 @@ export default function App() {
 
         {/* 입력 폼 영역 */}
         <View style={styles.formCard}>
-          {/* 1. 과일 종류 선택 (가나다순 드롭다운 + 제철/판매철 표시) */}
+          {/* 과일 종류 선택 */}
           <Text style={styles.inputLabel}>과일 종류 선택 (선택 시 1kg 기준 추천 레시피 적용)</Text>
           <TouchableOpacity
             style={styles.dropdownButton}
@@ -653,607 +775,3 @@ export default function App() {
                           isSelected && styles.dropdownItemTextSelected,
                         ]}
                       >
-                        {fruit.name}
-                      </Text>
-                      <Text style={styles.dropdownSeasonSub}>{fruit.season}</Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.dropdownItemSub}>
-                        추천 {fruit.recLiquorL}L / {fruit.recAbv}도
-                      </Text>
-                      <Text style={styles.dropdownItemSub}>숙성 {fruit.harvestDays}일</Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          {/* 2. 과일 무게 (kg) */}
-          <Text style={styles.inputLabel}>과일 무게 (kg)</Text>
-          <View style={styles.inputWithUnit}>
-            <TextInput
-              style={styles.textInput}
-              keyboardType="decimal-pad"
-              value={fruitKg}
-              onChangeText={setFruitKg}
-              placeholder="예: 1.0"
-            />
-            <Text style={styles.unitText}>kg</Text>
-          </View>
-
-          {/* 3. 담금주 용량 (L) */}
-          <Text style={styles.inputLabel}>담금주 용량 (L)</Text>
-          <View style={styles.inputWithUnit}>
-            <TextInput
-              style={styles.textInput}
-              keyboardType="decimal-pad"
-              value={liquorL}
-              onChangeText={setLiquorL}
-              placeholder="예: 1.8"
-            />
-            <Text style={styles.unitText}>L</Text>
-          </View>
-
-          {/* 담금주 도수 (%) */}
-          <Text style={styles.inputLabel}>담금주 도수 (%)</Text>
-          <View style={styles.inputWithUnit}>
-            <TextInput
-              style={styles.textInput}
-              keyboardType="decimal-pad"
-              value={baseAbv}
-              onChangeText={setBaseAbv}
-              placeholder="예: 35 또는 50"
-            />
-            <Text style={styles.unitText}>도(%)</Text>
-          </View>
-
-          {/* 설탕 무게 (kg) */}
-          <Text style={styles.inputLabel}>설탕 무게 (kg) - 무가당은 0</Text>
-          <View style={styles.inputWithUnit}>
-            <TextInput
-              style={styles.textInput}
-              keyboardType="decimal-pad"
-              value={sugarKg}
-              onChangeText={setSugarKg}
-              placeholder="예: 0"
-            />
-            <Text style={styles.unitText}>kg</Text>
-          </View>
-
-          {/* 담근 날짜 설정 */}
-          <Text style={styles.inputLabel}>담근 날짜</Text>
-          <View style={styles.dateRow}>
-            <TextInput
-              style={[styles.textInput, styles.dateInput]}
-              value={brewDate}
-              onChangeText={setBrewDate}
-              placeholder="YYYY-MM-DD"
-            />
-            <TouchableOpacity
-              style={styles.todayBtn}
-              onPress={() => setBrewDate(getTodayString())}
-            >
-              <Text style={styles.todayBtnText}>오늘</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* 과일 건지는 날 (추천일 자동 반영 + 저장 시 상단바 알림 예약) */}
-          <View style={styles.harvestBox}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.harvestLabel}>
-                추천 과일 건지는 날 ({selectedFruit.name} · {selectedFruit.harvestDays}일 뒤)
-              </Text>
-              <Text style={styles.harvestSubNote}>
-                🔔 일지 기록 시 당일 오전 9시 상단바 알림
-              </Text>
-            </View>
-            <Text style={styles.harvestDateText}>{calcResult.harvestDate}</Text>
-          </View>
-
-          {/* 나의 숙성일지 기록하기 버튼 */}
-          <TouchableOpacity
-            style={styles.saveButton}
-            onPress={handleSaveJournal}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.saveButtonText}>나의 숙성일지 기록하기</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-
-      {/* 왼쪽 드로어 메뉴 (내 담금주 숙성일지) */}
-      <Modal
-        visible={menuOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMenuOpen(false)}
-      >
-        <View style={styles.drawerOverlay}>
-          <View style={styles.drawerContainer}>
-            <View style={styles.drawerHeader}>
-              <Text style={styles.drawerTitle}>메뉴</Text>
-              <TouchableOpacity onPress={() => setMenuOpen(false)}>
-                <Text style={styles.drawerClose}>✕</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.drawerSectionHeader}>
-              <Text style={styles.drawerSectionTitle}>
-                📔 내 담금주 숙성일지 ({journals.length})
-              </Text>
-            </View>
-
-            <ScrollView style={styles.journalList}>
-              {journals.length === 0 ? (
-                <Text style={styles.emptyJournalText}>
-                  아직 저장된 숙성일지가 없습니다.{'\n'}메인 화면에서 기록을 저장해 보세요.
-                </Text>
-              ) : (
-                journals.map((item) => {
-                  const isExpanded = !!expandedJournalIds[item.id];
-                  return (
-                    <View key={item.id} style={styles.journalCard}>
-                      <TouchableOpacity
-                        style={styles.journalSummaryRow}
-                        onPress={() => toggleJournalItem(item.id)}
-                        activeOpacity={0.7}
-                      >
-                        <Text style={styles.journalSummaryText}>
-                          {item.liquorName} - {item.brewDate}
-                        </Text>
-                        <Text style={styles.plusMinusIcon}>{isExpanded ? '−' : '+'}</Text>
-                      </TouchableOpacity>
-
-                      {isExpanded && (
-                        <View style={styles.journalDetailBox}>
-                          <Text style={styles.journalDetailLine}>
-                            • 담근 날짜: <Text style={styles.boldText}>{item.brewDate}</Text>
-                          </Text>
-                          <Text style={styles.journalDetailLine}>
-                            • 담금 도수: <Text style={styles.boldText}>{item.baseAbv}%</Text>
-                          </Text>
-                          <Text style={styles.journalDetailLine}>
-                            • 예상 도수:{' '}
-                            <Text style={styles.boldText}>{item.expectedAbv}%</Text>
-                          </Text>
-                          <Text style={styles.journalDetailLine}>
-                            • 과일 건지는 날:{' '}
-                            <Text style={styles.highlightText}>{item.harvestDate}</Text>
-                            {item.notificationId ? ' 🔔' : ''}
-                          </Text>
-                          <Text style={styles.journalDetailSub}>
-                            (과일 {item.fruitKg}kg / 술 {item.liquorL}L / 예상량{' '}
-                            {item.expectedVolume}L)
-                          </Text>
-
-                          <TouchableOpacity
-                            style={styles.deleteBtn}
-                            onPress={() => handleDeleteJournal(item)}
-                          >
-                            <Text style={styles.deleteBtnText}>기록 삭제</Text>
-                          </TouchableOpacity>
-                        </View>
-                      )}
-                    </View>
-                  );
-                })
-              )}
-            </ScrollView>
-          </View>
-
-          <TouchableOpacity
-            style={styles.drawerBackdrop}
-            activeOpacity={1}
-            onPress={() => setMenuOpen(false)}
-          />
-        </View>
-      </Modal>
-    </SafeAreaView>
-  );
-}
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F6F7F4',
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E8E0',
-  },
-  menuButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  menuIcon: {
-    fontSize: 24,
-    color: '#2C3E2D',
-    fontWeight: 'bold',
-  },
-  headerTitle: {
-    fontSize: 19,
-    fontWeight: '700',
-    color: '#2C3E2D',
-  },
-  container: {
-    flex: 1,
-  },
-  contentContainer: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  resultCard: {
-    backgroundColor: '#2E5A36',
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 16,
-    elevation: 3,
-  },
-  resultRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  resultBox: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  resultDivider: {
-    width: 1,
-    height: 44,
-    backgroundColor: 'rgba(255,255,255,0.25)',
-  },
-  resultLabel: {
-    color: '#D4E6D8',
-    fontSize: 13,
-    marginBottom: 4,
-  },
-  resultValue: {
-    color: '#FFFFFF',
-    fontSize: 26,
-    fontWeight: '800',
-  },
-  tipToggleBtn: {
-    marginTop: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  tipToggleText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  tipContentBox: {
-    marginTop: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    padding: 14,
-  },
-  tipSection: {},
-  tipSectionDivider: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#ECEFE8',
-  },
-  tipSectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#2E5A36',
-    marginBottom: 4,
-  },
-  tipSectionText: {
-    fontSize: 13.5,
-    color: '#333333',
-    lineHeight: 20,
-  },
-  cautionBox: {
-    backgroundColor: '#FFF8F6',
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#F5D0C5',
-  },
-  cautionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#B91C1C',
-    marginBottom: 4,
-  },
-  cautionText: {
-    fontSize: 13,
-    color: '#4A2525',
-    lineHeight: 19,
-  },
-  boldText: {
-    fontWeight: '700',
-    color: '#1E2A20',
-  },
-  highlightText: {
-    fontWeight: '700',
-    color: '#C05621',
-  },
-  formCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#E5E8E0',
-  },
-  inputLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#374138',
-    marginTop: 14,
-    marginBottom: 6,
-  },
-  dropdownButton: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#CBD5C0',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    backgroundColor: '#FAFBF9',
-  },
-  dropdownButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#222222',
-  },
-  selectedSeasonText: {
-    fontSize: 12.5,
-    color: '#2E5A36',
-    marginTop: 2,
-    fontWeight: '500',
-  },
-  dropdownArrow: {
-    fontSize: 13,
-    color: '#555555',
-  },
-  dropdownList: {
-    marginTop: 4,
-    borderWidth: 1,
-    borderColor: '#CBD5C0',
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    overflow: 'hidden',
-  },
-  dropdownItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0F2EC',
-  },
-  dropdownItemSelected: {
-    backgroundColor: '#EAF3EC',
-  },
-  dropdownItemText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#222222',
-  },
-  dropdownItemTextSelected: {
-    fontWeight: '700',
-    color: '#2E5A36',
-  },
-  dropdownSeasonSub: {
-    fontSize: 11.5,
-    color: '#5C6F5E',
-    marginTop: 2,
-  },
-  dropdownItemSub: {
-    fontSize: 11.5,
-    color: '#777777',
-  },
-  inputWithUnit: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#CBD5C0',
-    borderRadius: 10,
-    backgroundColor: '#FAFBF9',
-    paddingHorizontal: 14,
-  },
-  textInput: {
-    flex: 1,
-    fontSize: 16,
-    paddingVertical: 11,
-    color: '#222222',
-  },
-  unitText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#5A6B5C',
-    marginLeft: 8,
-  },
-  dateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  dateInput: {
-    borderWidth: 1,
-    borderColor: '#CBD5C0',
-    borderRadius: 10,
-    backgroundColor: '#FAFBF9',
-    paddingHorizontal: 14,
-  },
-  todayBtn: {
-    backgroundColor: '#E6EFE8',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  todayBtnText: {
-    color: '#2E5A36',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  harvestBox: {
-    marginTop: 16,
-    backgroundColor: '#FFF8F0',
-    borderWidth: 1,
-    borderColor: '#F5D6B8',
-    borderRadius: 10,
-    padding: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  harvestLabel: {
-    fontSize: 13,
-    color: '#7C4A1E',
-    fontWeight: '700',
-  },
-  harvestSubNote: {
-    fontSize: 11.5,
-    color: '#9C6635',
-    marginTop: 3,
-  },
-  harvestDateText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#C05621',
-    marginLeft: 8,
-  },
-  saveButton: {
-    marginTop: 20,
-    backgroundColor: '#2E5A36',
-    borderRadius: 12,
-    paddingVertical: 15,
-    alignItems: 'center',
-  },
-  saveButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  drawerOverlay: {
-    flex: 1,
-    flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  drawerContainer: {
-    width: '82%',
-    maxWidth: 340,
-    backgroundColor: '#FFFFFF',
-    height: '100%',
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 20) + 10 : 44,
-    paddingHorizontal: 16,
-  },
-  drawerBackdrop: {
-    flex: 1,
-  },
-  drawerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E8E0',
-  },
-  drawerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#2C3E2D',
-  },
-  drawerClose: {
-    fontSize: 22,
-    color: '#555555',
-    padding: 4,
-  },
-  drawerSectionHeader: {
-    marginTop: 18,
-    marginBottom: 10,
-  },
-  drawerSectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#2E5A36',
-  },
-  journalList: {
-    flex: 1,
-  },
-  emptyJournalText: {
-    marginTop: 24,
-    textAlign: 'center',
-    color: '#888888',
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  journalCard: {
-    borderWidth: 1,
-    borderColor: '#DCE3D7',
-    borderRadius: 10,
-    marginBottom: 10,
-    backgroundColor: '#FAFBF9',
-    overflow: 'hidden',
-  },
-  journalSummaryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 13,
-    paddingHorizontal: 14,
-  },
-  journalSummaryText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#222222',
-  },
-  plusMinusIcon: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#2E5A36',
-    paddingLeft: 8,
-  },
-  journalDetailBox: {
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#E6ECE2',
-    backgroundColor: '#FFFFFF',
-  },
-  journalDetailLine: {
-    fontSize: 14,
-    color: '#333333',
-    marginBottom: 5,
-  },
-  journalDetailSub: {
-    fontSize: 12,
-    color: '#777777',
-    marginTop: 4,
-  },
-  deleteBtn: {
-    marginTop: 10,
-    alignSelf: 'flex-end',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    backgroundColor: '#FEE2E2',
-  },
-  deleteBtnText: {
-    color: '#B91C1C',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-});
