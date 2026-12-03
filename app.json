@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "담금주 계산기",
+    "slug": "fruit-liquor-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.mytool.fruitliquor2026"
+    }
+  }
+}
