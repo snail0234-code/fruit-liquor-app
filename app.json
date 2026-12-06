@@ -17,6 +17,11 @@
         "backgroundColor": "#FAF7F0"
       },
       "package": "com.gyubo.fruitliquor"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "546c14ea-25d5-4066-9590-6c3a136c1850"
+      }
     }
   }
 }
