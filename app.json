@@ -1,18 +1,22 @@
 {
   "expo": {
     "name": "담금주 계산기",
-    "slug": "fruit-liquor-app",
-    "owner": "snail0234-codes-team",
+    "slug": "fruit-liquor-calculator",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "android": {
-      "package": "com.mytool.fruitliquor2026"
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F6F7F4"
     },
-    "extra": {
-      "eas": {
-        "projectId": "546c14ea-25d5-4066-9590-6c3a136c1850"
-      }
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#FAF7F0"
+      },
+      "package": "com.gyubo.fruitliquor"
     }
   }
 }
