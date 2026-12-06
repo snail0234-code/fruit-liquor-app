@@ -16,6 +16,7 @@ import {
   Dimensions,
   BackHandler,
   ToastAndroid,
+  Keyboard,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -743,6 +744,16 @@ export default function App() {
   const [memoDraft, setMemoDraft] = useState('');
 
   const lastBackPressedRef = useRef<number>(0);
+  const focusTrapRef = useRef<View>(null);
+
+  useEffect(() => {
+    Keyboard.dismiss();
+    const timer = setTimeout(() => {
+      Keyboard.dismiss();
+      focusTrapRef.current?.focus();
+    }, 50);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -808,6 +819,7 @@ export default function App() {
   }, []);
 
   const openCalendarForBrewDate = () => {
+    Keyboard.dismiss();
     const base = parseDateString(brewDate);
     setCalSelectedDateStr(brewDate);
     setCalYear(base.getFullYear());
@@ -945,6 +957,7 @@ export default function App() {
   };
 
   const handleSelectFruit = (fruit: FruitInfo) => {
+    Keyboard.dismiss();
     setSelectedFruit(fruit);
     setFruitKg('1.0');
     setLiquorL(fruit.recLiquorL);
@@ -954,6 +967,7 @@ export default function App() {
   };
 
   const handleLoadRecipeIntoCalculator = (fruit: FruitInfo) => {
+    Keyboard.dismiss();
     setSelectedFruit(fruit);
     setFruitKg('1.0');
     setLiquorL(fruit.recLiquorL);
@@ -1083,6 +1097,7 @@ export default function App() {
   };
 
   const handleSaveJournal = async () => {
+    Keyboard.dismiss();
     if (!brewDate.trim()) {
       Alert.alert('알림', '담근 날짜를 선택해 주세요.');
       return;
@@ -1178,11 +1193,18 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#F6F7F4" />
+      <View
+        ref={focusTrapRef}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        style={styles.hiddenFocusSink}
+      />
 
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.menuButton}
           onPress={() => {
+            Keyboard.dismiss();
             setCurrentDateNow(new Date());
             setJournalSectionExpanded(true);
             setMenuOpen(true);
@@ -1198,7 +1220,12 @@ export default function App() {
       </View>
 
       {activeTab === 'calculator' ? (
-        <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.contentContainer}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
           <View style={styles.resultCard}>
             <View style={styles.resultRow}>
               <View style={styles.resultBox}>
@@ -1214,7 +1241,10 @@ export default function App() {
 
             <TouchableOpacity
               style={styles.tipToggleBtn}
-              onPress={() => setTipExpanded(!tipExpanded)}
+              onPress={() => {
+                Keyboard.dismiss();
+                setTipExpanded(!tipExpanded);
+              }}
               activeOpacity={0.8}
             >
               <Text style={styles.tipToggleText}>
@@ -1258,7 +1288,10 @@ export default function App() {
             <Text style={styles.inputLabel}>과일 종류 선택 (선택 시 1kg 기준 추천 레시피 적용)</Text>
             <TouchableOpacity
               style={styles.dropdownButton}
-              onPress={() => setFruitDropdownOpen(!fruitDropdownOpen)}
+              onPress={() => {
+                Keyboard.dismiss();
+                setFruitDropdownOpen(!fruitDropdownOpen);
+              }}
               activeOpacity={0.8}
             >
               <View>
@@ -1367,7 +1400,10 @@ export default function App() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.todayBtn}
-                onPress={() => setBrewDate(getTodayString())}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setBrewDate(getTodayString());
+                }}
               >
                 <Text style={styles.todayBtnText}>오늘</Text>
               </TouchableOpacity>
@@ -1395,7 +1431,11 @@ export default function App() {
           </View>
         </ScrollView>
       ) : (
-        <ScrollView style={styles.container} contentContainerStyle={styles.recipeContentContainer}>
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.recipeContentContainer}
+          keyboardShouldPersistTaps="handled"
+        >
           <Text style={styles.recipeIntroText}>
             과일 종류 선택에 있는 13종 전체 레시피입니다. 카드를 누르면 만드는 법이 나옵니다.
           </Text>
@@ -1405,7 +1445,10 @@ export default function App() {
               <TouchableOpacity
                 key={fruit.name}
                 style={styles.recipeCard}
-                onPress={() => setSelectedRecipeFruit(fruit)}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setSelectedRecipeFruit(fruit);
+                }}
                 activeOpacity={0.82}
               >
                 <View style={styles.recipeIllustrationBox}>
@@ -1432,7 +1475,10 @@ export default function App() {
       <View style={styles.bottomNavBar}>
         <TouchableOpacity
           style={[styles.bottomNavItem, activeTab === 'calculator' && styles.bottomNavItemActive]}
-          onPress={() => setActiveTab('calculator')}
+          onPress={() => {
+            Keyboard.dismiss();
+            setActiveTab('calculator');
+          }}
           activeOpacity={0.8}
         >
           <Text
@@ -1455,7 +1501,10 @@ export default function App() {
 
         <TouchableOpacity
           style={[styles.bottomNavItem, activeTab === 'recipes' && styles.bottomNavItemActive]}
-          onPress={() => setActiveTab('recipes')}
+          onPress={() => {
+            Keyboard.dismiss();
+            setActiveTab('recipes');
+          }}
           activeOpacity={0.8}
         >
           <Text
@@ -1873,6 +1922,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F6F7F4',
     paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
+  },
+  hiddenFocusSink: {
+    width: 1,
+    height: 1,
+    opacity: 0,
+    position: 'absolute',
+    top: 0,
+    left: 0,
   },
   header: {
     flexDirection: 'row',
