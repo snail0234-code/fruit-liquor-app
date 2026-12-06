@@ -35,6 +35,8 @@ jobs:
         run: npm install
 
       - name: Build Android APK locally on GitHub runner
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: eas build --platform android --profile preview --local --non-interactive --output ${{ github.workspace }}/app-release.apk
 
       - name: Upload APK Artifact
