@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -15,6 +15,7 @@ import {
   ImageSourcePropType,
   Dimensions,
   BackHandler,
+  ToastAndroid,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -741,11 +742,19 @@ export default function App() {
   const [editingLiquorLabel, setEditingLiquorLabel] = useState('');
   const [memoDraft, setMemoDraft] = useState('');
 
+  const lastBackPressedRef = useRef<number>(0);
+
   useEffect(() => {
     if (Platform.OS !== 'android') return;
 
     const onBackPress = () => {
-      BackHandler.exitApp();
+      const now = Date.now();
+      if (now - lastBackPressedRef.current < 2000) {
+        BackHandler.exitApp();
+        return true;
+      }
+      lastBackPressedRef.current = now;
+      ToastAndroid.show('뒤로가기를 한 번 더 누르면 종료됩니다', ToastAndroid.SHORT);
       return true;
     };
 
@@ -911,7 +920,7 @@ export default function App() {
     }
 
     const isAlarmOn = targetJournal.alarmEnabled ?? Boolean(targetJournal.notificationId);
-    let nextNotifId: string | undefined = undefined;
+    let nextNotifId: string | undefined;
 
     if (isAlarmOn) {
       nextNotifId = await scheduleHarvestNotification(
