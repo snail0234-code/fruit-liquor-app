@@ -744,11 +744,12 @@ export default function App() {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
 
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+    const onBackPress = () => {
       BackHandler.exitApp();
       return true;
-    });
+    };
 
+    const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => subscription.remove();
   }, []);
 
@@ -1217,7 +1218,7 @@ export default function App() {
                 <View style={styles.tipSection}>
                   <Text style={styles.tipSectionTitle}>🫙 담금주병 권장</Text>
                   <Text style={styles.tipSectionText}>
-- 차지하는 총 부피: 약{' '}
+                    • 차지하는 총 부피: 약{' '}
                     <Text style={styles.boldText}>{calcResult.totalFillL}L</Text>
                     {'\n'}
                     <Text style={styles.volumeBreakdownText}>
@@ -1513,11 +1514,11 @@ export default function App() {
 
                     <View style={styles.recipeSpecBanner}>
                       <Text style={styles.recipeSpecBannerText}>
-- 기본 비율: 과일 1.0kg / 술 {selectedRecipeFruit.recLiquorL}L (
+                        • 기본 비율: 과일 1.0kg / 술 {selectedRecipeFruit.recLiquorL}L (
                         {selectedRecipeFruit.recAbv}도) / 설탕 {selectedRecipeFruit.recSugarKg}kg
                       </Text>
                       <Text style={styles.recipeSpecBannerText}>
-- 권장 숙성 기간: {selectedRecipeFruit.harvestDays}일
+                        • 권장 숙성 기간: {selectedRecipeFruit.harvestDays}일
                       </Text>
                     </View>
 
@@ -1766,19 +1767,19 @@ export default function App() {
                           {isExpanded && (
                             <View style={styles.journalDetailBox}>
                               <Text style={styles.journalDetailLine}>
-- 담근 날짜: <Text style={styles.boldText}>{item.brewDate}</Text>
+                                • 담근 날짜: <Text style={styles.boldText}>{item.brewDate}</Text>
                               </Text>
                               <Text style={styles.journalDetailLine}>
-- 담금 도수: <Text style={styles.boldText}>{item.baseAbv}%</Text>
+                                • 담금 도수: <Text style={styles.boldText}>{item.baseAbv}%</Text>
                               </Text>
                               <Text style={styles.journalDetailLine}>
-- 예상 도수:{' '}
+                                • 예상 도수:{' '}
                                 <Text style={styles.boldText}>{item.expectedAbv}%</Text>
                               </Text>
 
                               <View style={styles.harvestLineRow}>
                                 <Text style={styles.journalDetailLine}>
-- 과일 건지는 날:{' '}
+                                  • 과일 건지는 날:{' '}
                                   <Text style={styles.highlightText}>{item.harvestDate}</Text>
                                 </Text>
                                 <TouchableOpacity
@@ -1807,7 +1808,7 @@ export default function App() {
                               </View>
 
                               <Text style={styles.elapsedDaysLine}>
-- 숙성 경과:{' '}
+                                • 숙성 경과:{' '}
                                 <Text style={styles.elapsedDaysValue}>{elapsedLabel}</Text>
                               </Text>
 
@@ -2766,62 +2767,4 @@ const styles = StyleSheet.create({
     marginBottom: 3,
     fontWeight: '600',
   },
-  elapsedDaysValue: {
-    fontWeight: '800',
-    color: '#2E5A36',
-  },
-  journalDetailSub: {
-    fontSize: 11.5,
-    color: '#666666',
-    marginTop: 3,
-    lineHeight: 16,
-  },
-  memoSavedBox: {
-    marginTop: 6,
-    padding: 8,
-    borderRadius: 7,
-    backgroundColor: '#F7F9F4',
-    borderWidth: 1,
-    borderColor: '#E2E8DD',
-  },
-  memoSavedLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#2E5A36',
-    marginBottom: 2,
-  },
-  memoSavedText: {
-    fontSize: 12.5,
-    color: '#2B2B2B',
-    lineHeight: 17,
-  },
-  journalActionRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-  },
-  memoIconBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 9,
-    borderRadius: 6,
-    backgroundColor: '#E6EFE8',
-  },
-  memoIconBtnText: {
-    color: '#2E5A36',
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  deleteBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 9,
-    borderRadius: 6,
-    backgroundColor: '#FEE2E2',
-  },
-  deleteBtnText: {
-    color: '#B91C1C',
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-});
+  elapsedDays
