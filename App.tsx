@@ -14,6 +14,7 @@ import {
   Image,
   ImageSourcePropType,
   Dimensions,
+  BackHandler,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -542,7 +543,7 @@ const FRUITS: FruitInfo[] = [
       {
         title: '병에 담고 술 붓기',
         description:
-          '유리병에 오디와 설탕을 넣고 30도 이상 담금주를 부어 밀봉합니다.',
+          '유리병에 오디와 설탕을 담고 30도 이상 담금주를 부어 밀봉합니다.',
         waitNote: '약 60일 숙성 후 건지기',
       },
       {
@@ -739,6 +740,17 @@ export default function App() {
   const [editingJournalId, setEditingJournalId] = useState<string | null>(null);
   const [editingLiquorLabel, setEditingLiquorLabel] = useState('');
   const [memoDraft, setMemoDraft] = useState('');
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      BackHandler.exitApp();
+      return true;
+    });
+
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     const initAppData = async () => {
@@ -1205,7 +1217,7 @@ export default function App() {
                 <View style={styles.tipSection}>
                   <Text style={styles.tipSectionTitle}>🫙 담금주병 권장</Text>
                   <Text style={styles.tipSectionText}>
-                    • 차지하는 총 부피: 약{' '}
+- 차지하는 총 부피: 약{' '}
                     <Text style={styles.boldText}>{calcResult.totalFillL}L</Text>
                     {'\n'}
                     <Text style={styles.volumeBreakdownText}>
@@ -1501,11 +1513,11 @@ export default function App() {
 
                     <View style={styles.recipeSpecBanner}>
                       <Text style={styles.recipeSpecBannerText}>
-                        • 기본 비율: 과일 1.0kg / 술 {selectedRecipeFruit.recLiquorL}L (
+- 기본 비율: 과일 1.0kg / 술 {selectedRecipeFruit.recLiquorL}L (
                         {selectedRecipeFruit.recAbv}도) / 설탕 {selectedRecipeFruit.recSugarKg}kg
                       </Text>
                       <Text style={styles.recipeSpecBannerText}>
-                        • 권장 숙성 기간: {selectedRecipeFruit.harvestDays}일
+- 권장 숙성 기간: {selectedRecipeFruit.harvestDays}일
                       </Text>
                     </View>
 
@@ -1754,19 +1766,19 @@ export default function App() {
                           {isExpanded && (
                             <View style={styles.journalDetailBox}>
                               <Text style={styles.journalDetailLine}>
-                                • 담근 날짜: <Text style={styles.boldText}>{item.brewDate}</Text>
+- 담근 날짜: <Text style={styles.boldText}>{item.brewDate}</Text>
                               </Text>
                               <Text style={styles.journalDetailLine}>
-                                • 담금 도수: <Text style={styles.boldText}>{item.baseAbv}%</Text>
+- 담금 도수: <Text style={styles.boldText}>{item.baseAbv}%</Text>
                               </Text>
                               <Text style={styles.journalDetailLine}>
-                                • 예상 도수:{' '}
+- 예상 도수:{' '}
                                 <Text style={styles.boldText}>{item.expectedAbv}%</Text>
                               </Text>
 
                               <View style={styles.harvestLineRow}>
                                 <Text style={styles.journalDetailLine}>
-                                  • 과일 건지는 날:{' '}
+- 과일 건지는 날:{' '}
                                   <Text style={styles.highlightText}>{item.harvestDate}</Text>
                                 </Text>
                                 <TouchableOpacity
@@ -1795,7 +1807,7 @@ export default function App() {
                               </View>
 
                               <Text style={styles.elapsedDaysLine}>
-                                • 숙성 경과:{' '}
+- 숙성 경과:{' '}
                                 <Text style={styles.elapsedDaysValue}>{elapsedLabel}</Text>
                               </Text>
 
