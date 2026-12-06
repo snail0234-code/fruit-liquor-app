@@ -17,6 +17,8 @@ import {
   BackHandler,
   ToastAndroid,
   Keyboard,
+  AppState,
+  AppStateStatus,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -744,21 +746,25 @@ export default function App() {
   const [memoDraft, setMemoDraft] = useState('');
 
   const lastBackPressedRef = useRef<number>(0);
-  const focusTrapRef = useRef<View>(null);
 
   useEffect(() => {
     Keyboard.dismiss();
-    const timer = setTimeout(() => {
-      Keyboard.dismiss();
-      focusTrapRef.current?.focus();
-    }, 50);
-    return () => clearTimeout(timer);
+
+    const handleAppStateChange = (nextAppState: AppStateStatus) => {
+      if (nextAppState === 'background' || nextAppState === 'inactive') {
+        Keyboard.dismiss();
+      }
+    };
+
+    const appStateSub = AppState.addEventListener('change', handleAppStateChange);
+    return () => appStateSub.remove();
   }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
 
     const onBackPress = () => {
+      Keyboard.dismiss();
       const now = Date.now();
       if (now - lastBackPressedRef.current < 2000) {
         BackHandler.exitApp();
@@ -1193,12 +1199,6 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#F6F7F4" />
-      <View
-        ref={focusTrapRef}
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        style={styles.hiddenFocusSink}
-      />
 
       <View style={styles.header}>
         <TouchableOpacity
@@ -1922,14 +1922,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F6F7F4',
     paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
-  },
-  hiddenFocusSink: {
-    width: 1,
-    height: 1,
-    opacity: 0,
-    position: 'absolute',
-    top: 0,
-    left: 0,
   },
   header: {
     flexDirection: 'row',
