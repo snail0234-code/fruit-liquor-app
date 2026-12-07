@@ -713,23 +713,21 @@ async function registerForNotificationsAsync() {
 }
 
 export default function App() {
-  const initialFruit = FRUITS.find((f) => f.name === '매실') || FRUITS[0];
-
   const [activeTab, setActiveTab] = useState<ActiveTab>('calculator');
   const [selectedRecipeFruit, setSelectedRecipeFruit] = useState<FruitInfo | null>(null);
 
-  const [selectedFruit, setSelectedFruit] = useState<FruitInfo>(initialFruit);
+  const [selectedFruit, setSelectedFruit] = useState<FruitInfo | null>(null);
   const [fruitDropdownOpen, setFruitDropdownOpen] = useState(false);
-  const [fruitKg, setFruitKg] = useState('1.0');
-  const [liquorL, setLiquorL] = useState(initialFruit.recLiquorL);
-  const [baseAbv, setBaseAbv] = useState(initialFruit.recAbv);
-  const [sugarKg, setSugarKg] = useState(initialFruit.recSugarKg);
-  const [brewDate, setBrewDate] = useState(getTodayString());
+  const [fruitKg, setFruitKg] = useState('');
+  const [liquorL, setLiquorL] = useState('');
+  const [baseAbv, setBaseAbv] = useState('');
+  const [sugarKg, setSugarKg] = useState('0');
+  const [brewDate, setBrewDate] = useState(() => getTodayString());
 
   const [currentDateNow, setCurrentDateNow] = useState<Date>(() => new Date());
 
   const [calendarTarget, setCalendarTarget] = useState<CalendarTarget | null>(null);
-  const [calSelectedDateStr, setCalSelectedDateStr] = useState<string>(getTodayString());
+  const [calSelectedDateStr, setCalSelectedDateStr] = useState<string>(() => getTodayString());
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
 
@@ -746,13 +744,30 @@ export default function App() {
   const [memoDraft, setMemoDraft] = useState('');
 
   const lastBackPressedRef = useRef<number>(0);
+  const calcScrollRef = useRef<ScrollView>(null);
+
+  const resetToTopCalculator = () => {
+    Keyboard.dismiss();
+    setActiveTab('calculator');
+    setSelectedRecipeFruit(null);
+    setFruitDropdownOpen(false);
+    setMenuOpen(false);
+    setCalendarTarget(null);
+    setMemoModalVisible(false);
+    requestAnimationFrame(() => {
+      calcScrollRef.current?.scrollTo({ y: 0, animated: false });
+    });
+  };
 
   useEffect(() => {
-    Keyboard.dismiss();
+    resetToTopCalculator();
 
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
       if (nextAppState === 'background' || nextAppState === 'inactive') {
-        Keyboard.dismiss();
+        resetToTopCalculator();
+      } else if (nextAppState === 'active') {
+        setCurrentDateNow(new Date());
+        resetToTopCalculator();
       }
     };
 
@@ -767,6 +782,7 @@ export default function App() {
       Keyboard.dismiss();
       const now = Date.now();
       if (now - lastBackPressedRef.current < 2000) {
+        resetToTopCalculator();
         BackHandler.exitApp();
         return true;
       }
@@ -981,6 +997,9 @@ export default function App() {
     setSugarKg(fruit.recSugarKg);
     setSelectedRecipeFruit(null);
     setActiveTab('calculator');
+    requestAnimationFrame(() => {
+      calcScrollRef.current?.scrollTo({ y: 0, animated: false });
+    });
   };
 
   const calcResult = useMemo(() => {
@@ -989,21 +1008,28 @@ export default function App() {
     const abv = parseFloat(baseAbv) || 0;
     const sKg = parseFloat(sugarKg) || 0;
 
+    const moistureRate = selectedFruit ? selectedFruit.moistureRate : 0.5;
+    const bulkRate = selectedFruit ? selectedFruit.bulkVolumePerKg : 1.15;
+
     const pureAlcohol = lL * (abv / 100);
-    const extractedWater = fKg * selectedFruit.moistureRate;
+    const extractedWater = fKg * moistureRate;
     const sugarVolume = sKg * 0.62;
 
     const finalVolume = lL + extractedWater + sugarVolume;
     const finalAbvNum = finalVolume > 0 ? (pureAlcohol / finalVolume) * 100 : 0;
 
-    const fruitActualVolume = fKg * selectedFruit.bulkVolumePerKg;
+    const fruitActualVolume = fKg * bulkRate;
     const jarInfo = getBottleRecommendation(fruitActualVolume, lL, sugarVolume);
 
-    let baseFlavor = selectedFruit.flavorProfile.medium;
-    if (abv >= 35) {
-      baseFlavor = selectedFruit.flavorProfile.high;
-    } else if (abv < 25) {
-      baseFlavor = selectedFruit.flavorProfile.low;
+    let baseFlavor = selectedFruit
+      ? selectedFruit.flavorProfile.medium
+      : '과일을 선택하면 해당 과일의 향과 숙성 특성이 반영됩니다.';
+    if (selectedFruit) {
+      if (abv >= 35) {
+        baseFlavor = selectedFruit.flavorProfile.high;
+      } else if (abv < 25) {
+        baseFlavor = selectedFruit.flavorProfile.low;
+      }
     }
 
     const sugarRatioToFruit = fKg > 0 ? sKg / fKg : 0;
@@ -1024,7 +1050,7 @@ export default function App() {
       cautionList.push(
         `⚠️ 예상 최종 도수(${finalAbvNum.toFixed(1)}%)가 20% 미만으로 낮습니다. 과일 수분으로 희석되면서 잡균 번식이나 곰팡이·산패(변질) 위험이 크므로 담금주 도수를 높이거나 냉장 보관하세요.`
       );
-    } else if (abv < 25) {
+    } else if (abv > 0 && abv < 25) {
       cautionList.push(
         `⚠️ 25도 미만의 낮은 담금주를 사용하면 과일 수분이 빠져나오며 도수가 급격히 낮아져 변질될 수 있습니다. 30~35도 이상 담금주를 권장합니다.`
       );
@@ -1036,9 +1062,12 @@ export default function App() {
       );
     }
 
-    cautionList.push(`• ${selectedFruit.caution}`);
+    if (selectedFruit) {
+      cautionList.push(`• ${selectedFruit.caution}`);
+    }
 
-    const harvestDate = addDays(brewDate, selectedFruit.harvestDays);
+    const harvestDays = selectedFruit ? selectedFruit.harvestDays : 90;
+    const harvestDate = addDays(brewDate, harvestDays);
 
     return {
       finalAbv: finalAbvNum.toFixed(1),
@@ -1050,6 +1079,7 @@ export default function App() {
       expectedTaste: `${baseFlavor}\n\n${sugarFlavorNote}`,
       cautionText: cautionList.join('\n\n'),
       harvestDate,
+      harvestDays,
     };
   }, [fruitKg, liquorL, baseAbv, sugarKg, selectedFruit, brewDate]);
 
@@ -1104,6 +1134,10 @@ export default function App() {
 
   const handleSaveJournal = async () => {
     Keyboard.dismiss();
+    if (!selectedFruit) {
+      Alert.alert('알림', '과일 종류를 먼저 선택해 주세요.');
+      return;
+    }
     if (!brewDate.trim()) {
       Alert.alert('알림', '담근 날짜를 선택해 주세요.');
       return;
@@ -1196,6 +1230,8 @@ export default function App() {
     setEditingJournalId(null);
   };
 
+  const fruitLabelName = selectedFruit ? selectedFruit.name : '과일 미선택';
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#F6F7F4" />
@@ -1221,6 +1257,7 @@ export default function App() {
 
       {activeTab === 'calculator' ? (
         <ScrollView
+          ref={calcScrollRef}
           style={styles.container}
           contentContainerStyle={styles.contentContainer}
           keyboardShouldPersistTaps="handled"
@@ -1271,15 +1308,17 @@ export default function App() {
 
                 <View style={[styles.tipSection, styles.tipSectionDivider]}>
                   <Text style={styles.tipSectionTitle}>
-                    🥂 예상되는 맛 ({selectedFruit.name} · {baseAbv || 0}도 · 설탕 {sugarKg || 0}kg)
+                    🥂 예상되는 맛 ({fruitLabelName} · {baseAbv || 0}도 · 설탕 {sugarKg || 0}kg)
                   </Text>
                   <Text style={styles.tipSectionText}>{calcResult.expectedTaste}</Text>
                 </View>
 
-                <View style={[styles.tipSection, styles.tipSectionDivider, styles.cautionBox]}>
-                  <Text style={styles.cautionTitle}>⚠️ 담금 및 숙성 주의점</Text>
-                  <Text style={styles.cautionText}>{calcResult.cautionText}</Text>
-                </View>
+                {calcResult.cautionText ? (
+                  <View style={[styles.tipSection, styles.tipSectionDivider, styles.cautionBox]}>
+                    <Text style={styles.cautionTitle}>⚠️ 담금 및 숙성 주의점</Text>
+                    <Text style={styles.cautionText}>{calcResult.cautionText}</Text>
+                  </View>
+                ) : null}
               </View>
             )}
           </View>
@@ -1295,8 +1334,19 @@ export default function App() {
               activeOpacity={0.8}
             >
               <View>
-                <Text style={styles.dropdownButtonText}>{selectedFruit.name}</Text>
-                <Text style={styles.selectedSeasonText}>제철·판매철: {selectedFruit.season}</Text>
+                <Text
+                  style={[
+                    styles.dropdownButtonText,
+                    !selectedFruit && styles.placeholderDropdownText,
+                  ]}
+                >
+                  {selectedFruit ? selectedFruit.name : '과일을 선택해 주세요'}
+                </Text>
+                <Text style={styles.selectedSeasonText}>
+                  {selectedFruit
+                    ? `제철·판매철: ${selectedFruit.season}`
+                    : '선택 시 추천 용량·도수·설탕이 자동 입력됩니다'}
+                </Text>
               </View>
               <Text style={styles.dropdownArrow}>{fruitDropdownOpen ? '▲' : '▼'}</Text>
             </TouchableOpacity>
@@ -1304,7 +1354,7 @@ export default function App() {
             {fruitDropdownOpen && (
               <View style={styles.dropdownList}>
                 {FRUITS.map((fruit) => {
-                  const isSelected = fruit.name === selectedFruit.name;
+                  const isSelected = selectedFruit?.name === fruit.name;
                   return (
                     <TouchableOpacity
                       key={fruit.name}
@@ -1341,7 +1391,7 @@ export default function App() {
                 keyboardType="decimal-pad"
                 value={fruitKg}
                 onChangeText={setFruitKg}
-                placeholder="예: 1.0"
+                placeholder=""
               />
               <Text style={styles.unitText}>kg</Text>
             </View>
@@ -1353,7 +1403,7 @@ export default function App() {
                 keyboardType="decimal-pad"
                 value={liquorL}
                 onChangeText={setLiquorL}
-                placeholder="예: 1.8"
+                placeholder=""
               />
               <Text style={styles.unitText}>L</Text>
             </View>
@@ -1365,7 +1415,7 @@ export default function App() {
                 keyboardType="decimal-pad"
                 value={baseAbv}
                 onChangeText={setBaseAbv}
-                placeholder="예: 35 또는 50"
+                placeholder=""
               />
               <Text style={styles.unitText}>도(%)</Text>
             </View>
@@ -1377,7 +1427,7 @@ export default function App() {
                 keyboardType="decimal-pad"
                 value={sugarKg}
                 onChangeText={setSugarKg}
-                placeholder="예: 0"
+                placeholder="0"
               />
               <Text style={styles.unitText}>kg</Text>
             </View>
@@ -1412,7 +1462,7 @@ export default function App() {
             <View style={styles.harvestBox}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.harvestLabel}>
-                  추천 과일 건지는 날 ({selectedFruit.name} · {selectedFruit.harvestDays}일 뒤)
+                  추천 과일 건지는 날 ({fruitLabelName} · {calcResult.harvestDays}일 뒤)
                 </Text>
                 <Text style={styles.harvestSubNote}>
                   🔔 일지 기록 시 당일 오전 9시 상단바 알림
@@ -1478,6 +1528,9 @@ export default function App() {
           onPress={() => {
             Keyboard.dismiss();
             setActiveTab('calculator');
+            requestAnimationFrame(() => {
+              calcScrollRef.current?.scrollTo({ y: 0, animated: false });
+            });
           }}
           activeOpacity={0.8}
         >
@@ -2343,6 +2396,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#222222',
+  },
+  placeholderDropdownText: {
+    color: '#7A867B',
+    fontWeight: '600',
   },
   selectedSeasonText: {
     fontSize: 12.5,
