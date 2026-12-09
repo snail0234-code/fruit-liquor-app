@@ -754,6 +754,12 @@ export default function App() {
     setMenuOpen(false);
     setCalendarTarget(null);
     setMemoModalVisible(false);
+    setSelectedFruit(null);
+    setFruitKg('');
+    setLiquorL('');
+    setBaseAbv('');
+    setSugarKg('0');
+    setBrewDate(getTodayString());
     requestAnimationFrame(() => {
       calcScrollRef.current?.scrollTo({ y: 0, animated: false });
     });
