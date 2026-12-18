@@ -599,10 +599,10 @@ export default function App() {
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
 
-  // 좌측 메뉴 & 펼침 상태
+  // 좌측 메뉴 & 펼침 상태 (시작 시 접힌 상태)
   const [menuOpen, setMenuOpen] = useState(false);
   const [damgeumSectionExpanded, setDamgeumSectionExpanded] = useState(false);
-  const [tradSectionExpanded, setTradSectionExpanded] = useState(true);
+  const [tradSectionExpanded, setTradSectionExpanded] = useState(false);
   const [expandedJournalIds, setExpandedJournalIds] = useState<Record<string, boolean>>({});
   const [expandedTradIds, setExpandedTradIds] = useState<Record<string, boolean>>({});
 
@@ -659,6 +659,10 @@ export default function App() {
     setFruitDropdownOpen(false);
     setMenuOpen(false);
     setRecipePopup(null);
+    setTradSectionExpanded(false);
+    setDamgeumSectionExpanded(false);
+    setExpandedTradIds({});
+    setExpandedJournalIds({});
     setCalendarTarget(null);
     setMemoModalVisible(false);
     setSelectedFruit(null);
@@ -1020,7 +1024,7 @@ export default function App() {
 
     setTradJournals(topIsOne);
     await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(topIsOne));
-    setTradSectionExpanded(true);
+    setTradSectionExpanded(false);
     Alert.alert('저장 완료', `전통주#1 기록이 저장되었습니다. 메뉴(☰)에서 확인하세요.`);
   };
 
@@ -1100,6 +1104,10 @@ export default function App() {
             Keyboard.dismiss();
             setCurrentDateNow(new Date());
             setRecipePopup(null);
+            setTradSectionExpanded(false);
+            setDamgeumSectionExpanded(false);
+            setExpandedTradIds({});
+            setExpandedJournalIds({});
             setMenuOpen(true);
           }}
           activeOpacity={0.7}
@@ -1415,7 +1423,7 @@ export default function App() {
                 <Text style={styles.unitText}>g</Text>
               </View>
 
-              <View style={styles.processMethodWrap}>
+              <View style={styles.processMethodRow}>
                 {PROCESS_METHODS.map((method) => {
                   const active = baseProcessMethod === method;
                   return (
@@ -1424,8 +1432,11 @@ export default function App() {
                       style={[styles.processChipBtn, active && styles.checkBoxBtnActive]}
                       onPress={() => setBaseProcessMethod(method)}
                     >
-                      <Text style={[styles.processChipText, active && styles.checkBoxTextActive]}>
-                        {active ? `☑ ${method}` : `☐ ${method}`}
+                      <Text
+                        style={[styles.processChipText, active && styles.checkBoxTextActive]}
+                        numberOfLines={1}
+                      >
+                        {active ? `☑${method}` : `☐${method}`}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -2152,7 +2163,11 @@ export default function App() {
           style={styles.modalCenterOverlay}
           onPress={() => setRecipePopup(null)}
         >
-          <View style={styles.recipePopupCard}>
+          <TouchableOpacity
+            activeOpacity={1}
+            style={styles.recipePopupCard}
+            onPress={() => {}}
+          >
             <TouchableOpacity
               style={styles.recipePopupHeader}
               onPress={() => setRecipePopup(null)}
@@ -2168,7 +2183,11 @@ export default function App() {
               <Text style={styles.recipePopupCloseHint}>다시 눌러 닫기 ✕</Text>
             </TouchableOpacity>
 
-            <ScrollView style={{ maxHeight: SCREEN_HEIGHT * 0.8 }}>
+            <ScrollView
+              style={styles.recipePopupScroll}
+              contentContainerStyle={{ paddingBottom: 14 }}
+              showsVerticalScrollIndicator
+            >
               {recipePopup?.kind === 'trad' && popupTradRatio ? (
                 <View>
                   <Text style={styles.popupCompactLabel}>종류 (덧술 개수 자동 반영)</Text>
@@ -2254,7 +2273,7 @@ export default function App() {
                       </View>
                     </View>
 
-                    <View style={styles.processMethodWrap}>
+                    <View style={styles.popupProcessRow}>
                       {PROCESS_METHODS.map((method) => {
                         const active = (recipePopup.item.baseProcessMethod || '죽') === method;
                         return (
@@ -2267,8 +2286,9 @@ export default function App() {
                                 styles.popupProcessText,
                                 active && styles.checkBoxTextActive,
                               ]}
+                              numberOfLines={1}
                             >
-                              {active ? `☑ ${method}` : `☐ ${method}`}
+                              {active ? `☑${method}` : `☐${method}`}
                             </Text>
                           </View>
                         );
@@ -2465,7 +2485,7 @@ export default function App() {
                 </View>
               ) : null}
             </ScrollView>
-          </View>
+          </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
     </SafeAreaView>
@@ -2596,22 +2616,24 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#222222',
   },
-  processMethodWrap: {
+  processMethodRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+    gap: 4,
     marginTop: 10,
   },
   processChipBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 9,
+    flex: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 2,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#CBD5C0',
     backgroundColor: '#FAFBF9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   processChipText: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '700',
     color: '#4B5563',
   },
@@ -2777,13 +2799,18 @@ const styles = StyleSheet.create({
   },
   recipePopupCard: {
     width: '100%',
-    maxWidth: 384,
+    maxWidth: 392,
+    maxHeight: SCREEN_HEIGHT * 0.86,
+    flexShrink: 1,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 12,
     borderWidth: 1,
     borderColor: '#D6DFD2',
     elevation: 10,
+  },
+  recipePopupScroll: {
+    flexGrow: 0,
   },
   recipePopupHeader: {
     flexDirection: 'row',
@@ -2828,15 +2855,23 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   popupReadValCompact: { fontSize: 12.5, fontWeight: '700', color: '#222222' },
+  popupProcessRow: {
+    flexDirection: 'row',
+    gap: 3,
+    marginTop: 7,
+  },
   popupProcessChip: {
+    flex: 1,
     paddingVertical: 5,
-    paddingHorizontal: 7,
+    paddingHorizontal: 2,
     borderRadius: 7,
     borderWidth: 1,
     borderColor: '#CBD5C0',
     backgroundColor: '#FAFBF9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  popupProcessText: { fontSize: 11, fontWeight: '700', color: '#4B5563' },
+  popupProcessText: { fontSize: 10, fontWeight: '700', color: '#4B5563' },
   popupCheckRow: { flexDirection: 'row', gap: 6, marginTop: 7 },
   popupCheckPill: {
     flex: 1,
