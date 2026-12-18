@@ -1800,7 +1800,11 @@ export default function App() {
             setActiveTab('calculator');
           }}
         >
-          <Text style={styles.bottomNavIcon}>🧮</Text>
+          <Image
+            source={FRUIT_IMAGES.돌배}
+            style={styles.bottomNavImage}
+            resizeMode="contain"
+          />
           <Text
             style={[
               styles.bottomNavLabel,
@@ -3164,6 +3168,7 @@ const styles = StyleSheet.create({
   },
   bottomNavItemActive: { backgroundColor: '#EAF3EC' },
   bottomNavIcon: { fontSize: 18, marginBottom: 2 },
+  bottomNavImage: { width: 24, height: 24, marginBottom: 2, borderRadius: 6 },
   bottomNavLabel: { fontSize: 12.5, fontWeight: '600', color: '#6B7280' },
   bottomNavTextActive: { color: '#2E5A36', fontWeight: '800' },
   modalCenterOverlay: {
