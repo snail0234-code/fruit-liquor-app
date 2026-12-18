@@ -493,7 +493,7 @@ const makeDefaultDeotsul = (idx: number): DeotsulInput => ({
   riceKg: '',
   waterL: '',
   date: addDays(getTodayString(), (idx + 1) * 2),
-  processMethod: idx === 0 ? '고두밥' : '고두밥',
+  processMethod: '고두밥',
 });
 
 export default function App() {
@@ -561,24 +561,14 @@ export default function App() {
 
   const fermentationStatus = useMemo(() => {
     if (harvestDate) {
-      return {
-        label: '숙성중',
-        dPlus: getDPlusLabel(harvestDate, currentDateNow),
-        basis: '채주일 기준',
-      };
+      return { label: '숙성중', dPlus: getDPlusLabel(harvestDate, currentDateNow) };
     }
-    return {
-      label: '양조중',
-      dPlus: getDPlusLabel(baseDate, currentDateNow),
-      basis: '밑술일 기준',
-    };
+    return { label: '양조중', dPlus: getDPlusLabel(baseDate, currentDateNow) };
   }, [harvestDate, baseDate, currentDateNow]);
 
-  // 곡대비 물/누룩량 자동 계산 표 데이터
   const ratioTableData = useMemo(() => {
     const baseRiceG = (parseFloat(baseRiceKg) || 0) * 1000;
     const baseWaterG = (parseFloat(baseWaterL) || 0) * 1000;
-    // 기본 누룩량 추정: 밑술 곡물 대비 40% (입력/표시용 자동 산출)
     const baseNurukG = Math.round(baseRiceG * 0.4);
 
     const rows: Array<{
@@ -616,14 +606,7 @@ export default function App() {
     const waterRatio = totalGrainG > 0 ? (totalWaterG / totalGrainG).toFixed(2) : '0.00';
     const nurukRatio = totalGrainG > 0 ? (totalNurukG / totalGrainG).toFixed(3) : '0.000';
 
-    return {
-      rows,
-      totalGrainG,
-      totalWaterG,
-      totalNurukG,
-      waterRatio,
-      nurukRatio,
-    };
+    return { rows, totalGrainG, totalWaterG, totalNurukG, waterRatio, nurukRatio };
   }, [baseRiceKg, baseWaterL, baseDate, baseRiceType, activeDeotsuls]);
 
   const resetToTopCalculator = () => {
@@ -754,6 +737,34 @@ export default function App() {
     return cells;
   }, [calYear, calMonth]);
 
+  const scheduleHarvestNotification = async (
+    liquorName: string,
+    harvestDateStr: string
+  ): Promise<string | undefined> => {
+    try {
+      const hasPermission = await registerForNotificationsAsync();
+      if (!hasPermission) return undefined;
+      const parts = harvestDateStr.split('-').map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return undefined;
+      const triggerDate = new Date(parts[0], parts[1] - 1, parts[2], 9, 0, 0);
+      if (triggerDate.getTime() <= Date.now()) return undefined;
+      return await Notifications.scheduleNotificationAsync({
+        content: {
+          title: `🍶 ${liquorName} 과일 건지는 날입니다!`,
+          body: `오늘(${harvestDateStr})은 숙성 중인 ${liquorName}의 과일을 걸러내는 추천일입니다.`,
+          sound: true,
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: triggerDate,
+          channelId: 'harvest-reminder',
+        },
+      });
+    } catch (e) {
+      return undefined;
+    }
+  };
+
   const handleApplyPickedDate = async (pickedDateStr: string) => {
     if (!calendarTarget) return;
 
@@ -813,31 +824,38 @@ export default function App() {
     setCalendarTarget(null);
   };
 
-  const scheduleHarvestNotification = async (
-    liquorName: string,
-    harvestDateStr: string
-  ): Promise<string | undefined> => {
-    try {
-      const hasPermission = await registerForNotificationsAsync();
-      if (!hasPermission) return undefined;
-      const parts = harvestDateStr.split('-').map(Number);
-      if (parts.length !== 3 || parts.some(isNaN)) return undefined;
-      const triggerDate = new Date(parts[0], parts[1] - 1, parts[2], 9, 0, 0);
-      if (triggerDate.getTime() <= Date.now()) return undefined;
-      return await Notifications.scheduleNotificationAsync({
-        content: {
-          title: `🍶 ${liquorName} 과일 건지는 날입니다!`,
-          body: `오늘(${harvestDateStr})은 숙성 중인 ${liquorName}의 과일을 걸러내는 추천일입니다.`,
-          sound: true,
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: triggerDate,
-          channelId: 'harvest-reminder',
-        },
-      });
-    } catch (e) {
-      return undefined;
+  const handleToggleItemAlarm = async (target: JournalEntry) => {
+    const currentlyActive = target.alarmEnabled ?? Boolean(target.notificationId);
+
+    if (currentlyActive) {
+      if (target.notificationId) {
+        try {
+          await Notifications.cancelScheduledNotificationAsync(target.notificationId);
+        } catch (e) {}
+      }
+      const updated = journals.map((item) =>
+        item.id === target.id ? { ...item, alarmEnabled: false, notificationId: undefined } : item
+      );
+      setJournals(updated);
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    } else {
+      const granted = await registerForNotificationsAsync();
+      if (!granted) {
+        Alert.alert('알림 권한 필요', '휴대폰 설정에서 담금주 계산기 알림 권한을 허용해 주세요.');
+        return;
+      }
+      const newNotifId = await scheduleHarvestNotification(target.liquorName, target.harvestDate);
+      const updated = journals.map((item) =>
+        item.id === target.id ? { ...item, alarmEnabled: true, notificationId: newNotifId } : item
+      );
+      setJournals(updated);
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      if (!newNotifId) {
+        Alert.alert(
+          '알림 활성화',
+          '종 모양 알림이 켜졌습니다. (건지는 날 오전 9시가 지난 날짜는 실제 발송되지 않습니다.)'
+        );
+      }
     }
   };
 
@@ -927,7 +945,6 @@ export default function App() {
     Alert.alert('저장 완료', `${newEntry.liquorName} 기록이 담금주 숙성일지에 저장되었습니다.`);
   };
 
-  // 전통주 기록 저장: 최상단이 #1, 그 다음이 #2가 되도록 번호 재부여
   const handleSaveTraditionalJournal = async () => {
     Keyboard.dismiss();
     const nextNum = tradJournals.length + 1;
@@ -947,18 +964,9 @@ export default function App() {
       memo: '',
     };
 
-    const reindexed = [newEntry, ...tradJournals].map((item, idx, arr) => ({
-      ...item,
-      title: `전통주#${arr.length - idx}`,
-    }));
-    // 최상단이 #1이 되도록 정렬
-    const topIsOne = reindexed
-      .slice()
+    const topIsOne = [newEntry, ...tradJournals]
       .reverse()
-      .map((item, idx) => ({
-        ...item,
-        title: `전통주#${idx + 1}`,
-      }));
+      .map((item, idx) => ({ ...item, title: `전통주#${idx + 1}` }));
 
     setTradJournals(topIsOne);
     await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(topIsOne));
@@ -986,7 +994,7 @@ export default function App() {
   };
 
   const handleDeleteJournal = (item: JournalEntry) => {
-    Alert.alert('기록 삭제', '이 숙성일지 기록을 삭제할까요?', [
+    Alert.alert('기록 삭제', '이 숙성일지 기록과 예약된 알림을 삭제할까요?', [
       { text: '취소', style: 'cancel' },
       {
         text: '삭제',
@@ -1047,14 +1055,10 @@ export default function App() {
         </Text>
         <TouchableOpacity
           style={styles.recipeQuickBtn}
-          onPress={() => {
-            if (activeTab === 'traditional') {
-              setSelectedRecipeFruit(FRUITS[0]);
-            }
-          }}
+          onPress={() => setSelectedRecipeFruit(selectedFruit || FRUITS[0])}
           activeOpacity={0.7}
         >
-          <Text style={styles.recipeQuickText}>{activeTab === 'traditional' ? '📖' : ''}</Text>
+          <Text style={styles.recipeQuickText}>📖</Text>
         </TouchableOpacity>
       </View>
 
@@ -1100,6 +1104,12 @@ export default function App() {
                   🥂 예상되는 맛 ({fruitLabelName})
                 </Text>
                 <Text style={styles.tipSectionText}>{calcResult.expectedTaste}</Text>
+                {calcResult.cautionText ? (
+                  <View style={styles.cautionBox}>
+                    <Text style={styles.cautionTitle}>⚠️ 주의점</Text>
+                    <Text style={styles.cautionText}>{calcResult.cautionText}</Text>
+                  </View>
+                ) : null}
               </View>
             )}
           </View>
@@ -1208,10 +1218,18 @@ export default function App() {
               >
                 <Text style={styles.calendarBtnText}>📅 달력</Text>
               </TouchableOpacity>
+              <TouchableOpacity style={styles.todayBtn} onPress={() => setBrewDate(getTodayString())}>
+                <Text style={styles.todayBtnText}>오늘</Text>
+              </TouchableOpacity>
             </View>
 
             <View style={styles.harvestBox}>
-              <Text style={styles.harvestLabel}>추천 건지는 날 ({calcResult.harvestDays}일 뒤)</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.harvestLabel}>
+                  추천 건지는 날 ({fruitLabelName} · {calcResult.harvestDays}일 뒤)
+                </Text>
+                <Text style={styles.harvestSubNote}>🔔 일지 기록 시 당일 오전 9시 상단바 알림</Text>
+              </View>
               <Text style={styles.harvestDateText}>{calcResult.harvestDate}</Text>
             </View>
 
@@ -1227,7 +1245,6 @@ export default function App() {
           contentContainerStyle={styles.contentContainer}
           keyboardShouldPersistTaps="handled"
         >
-          {/* 상태 요약 카드 */}
           <View style={styles.tradStatusCard}>
             <View style={styles.tradStatusRow}>
               <View style={styles.statusChip}>
@@ -1251,7 +1268,6 @@ export default function App() {
           </View>
 
           <View style={styles.formCard}>
-            {/* 2. 종류: 단양주 / 이양주 / 삼양주 */}
             <Text style={styles.inputLabel}>종류 (덧술 개수 자동 반영)</Text>
             <View style={styles.segmentRow}>
               {(['단양주', '이양주', '삼양주'] as BrewStageType[]).map((type) => (
@@ -1272,7 +1288,6 @@ export default function App() {
               ))}
             </View>
 
-            {/* 5. 누룩 종류 */}
             <Text style={styles.inputLabel}>누룩 종류</Text>
             <TextInput
               style={styles.plainInput}
@@ -1281,7 +1296,6 @@ export default function App() {
               placeholder="예: 진주곡자(앉은뱅이밀), 향온국"
             />
 
-            {/* 3, 4, 6. 밑술 */}
             <View style={styles.stageBox}>
               <Text style={styles.stageTitle}>밑술</Text>
               <View style={styles.segmentRow}>
@@ -1344,7 +1358,6 @@ export default function App() {
               </View>
             </View>
 
-            {/* 7, 8, 9. 덧술 (단양주 0개, 이양주 1개, 삼양주 2개) */}
             {activeDeotsuls.map((d, idx) => (
               <View key={`deotsul-${idx}`} style={styles.stageBox}>
                 <Text style={styles.stageTitle}>덧술 {idx + 1}</Text>
@@ -1422,7 +1435,6 @@ export default function App() {
               </View>
             ))}
 
-            {/* 11. 채주 날짜 (숙성기간 기준) */}
             <Text style={styles.inputLabel}>채주 날짜 (숙성기간 기준)</Text>
             <View style={styles.dateRow}>
               <TouchableOpacity
@@ -1441,7 +1453,6 @@ export default function App() {
               </TouchableOpacity>
             </View>
 
-            {/* 12. 밑술 거름 / 법제 체크 */}
             <View style={styles.checkRow}>
               <TouchableOpacity
                 style={[styles.checkBoxBtn, filterBase && styles.checkBoxBtnActive]}
@@ -1461,7 +1472,6 @@ export default function App() {
               </TouchableOpacity>
             </View>
 
-            {/* 13. 하단 곡대비 물·누룩량 자동 계산 표 */}
             <View style={styles.ratioTableCard}>
               <Text style={styles.ratioTableTitle}>
                 주방문 곡대비 비율표 (곡 {ratioTableData.totalGrainG.toLocaleString()}g)
@@ -1508,7 +1518,6 @@ export default function App() {
         </ScrollView>
       )}
 
-      {/* 하단 탭: 계산기 / 전통주 */}
       <View style={styles.bottomNavBar}>
         <TouchableOpacity
           style={[styles.bottomNavItem, activeTab === 'calculator' && styles.bottomNavItemActive]}
@@ -1547,7 +1556,7 @@ export default function App() {
         </TouchableOpacity>
       </View>
 
-      {/* 전통주 레시피 안내 모달 */}
+      {/* 과일 레시피 상세 모달 (복구) */}
       <Modal
         visible={!!selectedRecipeFruit}
         transparent
@@ -1556,16 +1565,51 @@ export default function App() {
       >
         <View style={styles.modalCenterOverlay}>
           <View style={styles.recipeDetailCard}>
-            <Text style={styles.recipeDetailTitle}>전통주 양조 참고</Text>
-            <ScrollView style={{ marginVertical: 12 }}>
-              <Text style={styles.recipeSummaryText}>
-                • 단양주: 밑술만 빚어 발효{'\n'}• 이양주: 밑술 + 덧술 1회{'\n'}• 삼양주: 밑술 + 덧술
-                2회{'\n'}• 곡대비 물/누룩 비율표는 하단에서 자동 계산됩니다.
-              </Text>
-            </ScrollView>
-            <TouchableOpacity style={styles.recipeDoneBtn} onPress={() => setSelectedRecipeFruit(null)}>
-              <Text style={styles.recipeDoneText}>닫기</Text>
-            </TouchableOpacity>
+            {selectedRecipeFruit && (
+              <>
+                <View style={styles.recipeDetailHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.recipeDetailTitle}>
+                      {selectedRecipeFruit.liquorName} ({selectedRecipeFruit.name})
+                    </Text>
+                    <Text style={styles.recipeDetailSeason}>
+                      제철: {selectedRecipeFruit.season}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setSelectedRecipeFruit(null)}>
+                    <Text style={styles.recipeCloseText}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView style={{ marginVertical: 10 }}>
+                  <Image
+                    source={FRUIT_IMAGES[selectedRecipeFruit.name]}
+                    style={styles.recipeDetailHeroImage}
+                    resizeMode="cover"
+                  />
+                  <Text style={styles.recipeSummaryText}>{selectedRecipeFruit.summary}</Text>
+                  {selectedRecipeFruit.steps.map((step, i) => (
+                    <View key={i} style={styles.stepItemCard}>
+                      <Text style={styles.stepTitle}>
+                        {i + 1}. {step.title}
+                      </Text>
+                      <Text style={styles.stepDesc}>{step.description}</Text>
+                    </View>
+                  ))}
+                  <View style={styles.cautionBox}>
+                    <Text style={styles.cautionTitle}>주의점</Text>
+                    <Text style={styles.cautionText}>{selectedRecipeFruit.caution}</Text>
+                  </View>
+                </ScrollView>
+
+                <TouchableOpacity
+                  style={styles.recipeDoneBtn}
+                  onPress={() => setSelectedRecipeFruit(null)}
+                >
+                  <Text style={styles.recipeDoneText}>닫기</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -1579,6 +1623,11 @@ export default function App() {
       >
         <View style={styles.modalCenterOverlay}>
           <View style={styles.calendarModalCard}>
+            <Text style={styles.calendarSubCaption}>
+              {calendarTarget?.mode === 'harvest'
+                ? `${calendarTarget.liquorName} · 과일 건지는 날 변경`
+                : '날짜 선택'}
+            </Text>
             <View style={styles.calendarHeader}>
               <TouchableOpacity
                 onPress={() => {
@@ -1626,9 +1675,17 @@ export default function App() {
               })}
             </View>
 
-            <TouchableOpacity style={styles.calCloseBtn} onPress={() => setCalendarTarget(null)}>
-              <Text style={styles.calCloseText}>닫기</Text>
-            </TouchableOpacity>
+            <View style={styles.calendarFooter}>
+              <TouchableOpacity
+                style={styles.calTodaySelectBtn}
+                onPress={() => handleApplyPickedDate(getTodayString())}
+              >
+                <Text style={styles.calTodaySelectText}>오늘 날짜 선택</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.calCloseBtn} onPress={() => setCalendarTarget(null)}>
+                <Text style={styles.calCloseText}>닫기</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -1649,6 +1706,7 @@ export default function App() {
               multiline
               value={memoDraft}
               onChangeText={setMemoDraft}
+              placeholder="예: 하루 1회 병 뒤집기, 1주 뒤 10% 당침 즙 분리 예정 등"
             />
             <View style={styles.memoModalButtons}>
               <TouchableOpacity
@@ -1665,7 +1723,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 좌측 메뉴 (담금주 + 전통주 숙성일지) */}
+      {/* 좌측 메뉴 */}
       <Modal
         visible={menuOpen}
         transparent
@@ -1682,14 +1740,11 @@ export default function App() {
             </View>
 
             <ScrollView style={styles.journalList} contentContainerStyle={{ paddingBottom: 36 }}>
-              {/* 전통주 숙성일지 (최상단 #1, #2...) */}
               <TouchableOpacity
                 style={styles.drawerSectionHeader}
                 onPress={() => setTradSectionExpanded((p) => !p)}
               >
-                <Text style={styles.drawerSectionTitle}>
-                  🍶 전통주 ({tradJournals.length})
-                </Text>
+                <Text style={styles.drawerSectionTitle}>🍶 전통주 ({tradJournals.length})</Text>
                 <Text style={styles.sectionPlusMinusIcon}>{tradSectionExpanded ? '−' : '+'}</Text>
               </TouchableOpacity>
 
@@ -1727,6 +1782,12 @@ export default function App() {
                             • 체크: 밑술거름 {item.filterBase ? '✓' : '✕'} / 법제{' '}
                             {item.beopje ? '✓' : '✕'}
                           </Text>
+                          {item.memo ? (
+                            <View style={styles.memoSavedBox}>
+                              <Text style={styles.memoSavedLabel}>특이사항 메모</Text>
+                              <Text style={styles.memoSavedText}>{item.memo}</Text>
+                            </View>
+                          ) : null}
                           <View style={styles.journalActionRow}>
                             <TouchableOpacity
                               style={styles.memoIconBtn}
@@ -1738,7 +1799,9 @@ export default function App() {
                                 setMemoModalVisible(true);
                               }}
                             >
-                              <Text style={styles.memoIconBtnText}>📝 메모</Text>
+                              <Text style={styles.memoIconBtnText}>
+                                📝 {item.memo ? '메모 수정' : '메모'}
+                              </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
                               style={styles.deleteBtn}
@@ -1753,14 +1816,11 @@ export default function App() {
                   );
                 })}
 
-              {/* 담금주 숙성일지 (기본 + 접힘) */}
               <TouchableOpacity
                 style={styles.drawerSectionHeader}
                 onPress={() => setDamgeumSectionExpanded((p) => !p)}
               >
-                <Text style={styles.drawerSectionTitle}>
-                  📔 담금주 ({journals.length})
-                </Text>
+                <Text style={styles.drawerSectionTitle}>📔 담금주 ({journals.length})</Text>
                 <Text style={styles.sectionPlusMinusIcon}>
                   {damgeumSectionExpanded ? '−' : '+'}
                 </Text>
@@ -1769,6 +1829,8 @@ export default function App() {
               {damgeumSectionExpanded &&
                 journals.map((item) => {
                   const isExpanded = !!expandedJournalIds[item.id];
+                  const sugarVal = item.sugarKg ?? '0';
+                  const isItemAlarmOn = item.alarmEnabled ?? Boolean(item.notificationId);
                   return (
                     <View key={item.id} style={styles.journalCard}>
                       <TouchableOpacity
@@ -1782,15 +1844,79 @@ export default function App() {
                         </Text>
                         <Text style={styles.plusMinusIcon}>{isExpanded ? '−' : '+'}</Text>
                       </TouchableOpacity>
+
                       {isExpanded && (
                         <View style={styles.journalDetailBox}>
+                          <Text style={styles.journalDetailLine}>• 담근 날짜: {item.brewDate}</Text>
+                          <Text style={styles.journalDetailLine}>• 담금 도수: {item.baseAbv}%</Text>
                           <Text style={styles.journalDetailLine}>
-                            • 예상 도수: {item.expectedAbv}% / 건지는 날: {item.harvestDate}
+                            • 예상 도수: {item.expectedAbv}%
                           </Text>
+
+                          <View style={styles.harvestLineRow}>
+                            <Text style={styles.journalDetailLine}>
+                              • 과일 건지는 날: {item.harvestDate}
+                            </Text>
+                            <TouchableOpacity
+                              style={styles.inlineCalendarBtn}
+                              onPress={() =>
+                                openCalendarForTarget(
+                                  {
+                                    mode: 'harvest',
+                                    journalId: item.id,
+                                    liquorName: item.liquorName,
+                                  },
+                                  item.harvestDate
+                                )
+                              }
+                            >
+                              <Text style={styles.inlineCalendarIcon}>📅</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.bellToggleBtn}
+                              onPress={() => handleToggleItemAlarm(item)}
+                            >
+                              <Text
+                                style={[
+                                  styles.bellIcon,
+                                  isItemAlarmOn ? styles.bellActive : styles.bellInactive,
+                                ]}
+                              >
+                                🔔
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+
                           <Text style={styles.elapsedDaysLine}>
                             • {getElapsedDaysLabel(item.brewDate, currentDateNow)}
                           </Text>
+                          <Text style={styles.journalDetailSub}>
+                            (과일 {item.fruitKg}kg / 술 {item.liquorL}L / 설탕 {sugarVal}kg / 예상량{' '}
+                            {item.expectedVolume}L)
+                          </Text>
+
+                          {item.memo ? (
+                            <View style={styles.memoSavedBox}>
+                              <Text style={styles.memoSavedLabel}>특이사항 메모</Text>
+                              <Text style={styles.memoSavedText}>{item.memo}</Text>
+                            </View>
+                          ) : null}
+
                           <View style={styles.journalActionRow}>
+                            <TouchableOpacity
+                              style={styles.memoIconBtn}
+                              onPress={() => {
+                                setEditingKind('damgeum');
+                                setEditingJournalId(item.id);
+                                setEditingLiquorLabel(`${item.liquorName} (${item.brewDate})`);
+                                setMemoDraft(item.memo || '');
+                                setMemoModalVisible(true);
+                              }}
+                            >
+                              <Text style={styles.memoIconBtnText}>
+                                📝 {item.memo ? '메모 수정' : '메모'}
+                              </Text>
+                            </TouchableOpacity>
                             <TouchableOpacity
                               style={styles.deleteBtn}
                               onPress={() => handleDeleteJournal(item)}
@@ -1852,6 +1978,16 @@ const styles = StyleSheet.create({
   tipContentBox: { marginTop: 10, backgroundColor: '#FFFFFF', borderRadius: 10, padding: 14 },
   tipSectionTitle: { fontSize: 14, fontWeight: '700', color: '#2E5A36', marginBottom: 4 },
   tipSectionText: { fontSize: 13.5, color: '#333333', lineHeight: 20 },
+  cautionBox: {
+    marginTop: 10,
+    backgroundColor: '#FFF8F6',
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#F5D0C5',
+  },
+  cautionTitle: { fontSize: 13.5, fontWeight: '700', color: '#B91C1C', marginBottom: 3 },
+  cautionText: { fontSize: 13, color: '#4A2525', lineHeight: 19 },
   tradStatusCard: {
     backgroundColor: '#243E2B',
     borderRadius: 16,
@@ -1988,6 +2124,13 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   calendarBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13.5 },
+  todayBtn: {
+    backgroundColor: '#E6EFE8',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+  todayBtnText: { color: '#2E5A36', fontWeight: '700', fontSize: 13.5 },
   harvestBox: {
     marginTop: 14,
     backgroundColor: '#FFF8F0',
@@ -2000,7 +2143,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   harvestLabel: { fontSize: 13, color: '#7C4A1E', fontWeight: '700' },
-  harvestDateText: { fontSize: 15, fontWeight: '800', color: '#C05621' },
+  harvestSubNote: { fontSize: 11.5, color: '#9C6635', marginTop: 2 },
+  harvestDateText: { fontSize: 15, fontWeight: '800', color: '#C05621', marginLeft: 8 },
   checkRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
   checkBoxBtn: {
     flex: 1,
@@ -2080,14 +2224,37 @@ const styles = StyleSheet.create({
   },
   recipeDetailCard: {
     width: '100%',
-    maxWidth: 370,
+    maxWidth: 380,
+    maxHeight: SCREEN_HEIGHT * 0.82,
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 18,
   },
+  recipeDetailHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E8E0',
+  },
   recipeDetailTitle: { fontSize: 18, fontWeight: '800', color: '#222222' },
-  recipeSummaryText: { fontSize: 14, color: '#374151', lineHeight: 22 },
+  recipeDetailSeason: { fontSize: 12.5, color: '#2E5A36', fontWeight: '600', marginTop: 2 },
+  recipeCloseText: { fontSize: 20, color: '#666666', fontWeight: '700' },
+  recipeDetailHeroImage: { width: '100%', height: 150, borderRadius: 12, marginBottom: 10 },
+  recipeSummaryText: { fontSize: 13.5, color: '#374151', lineHeight: 20, marginBottom: 10 },
+  stepItemCard: {
+    backgroundColor: '#FAFBF9',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E5E8E0',
+    marginBottom: 8,
+  },
+  stepTitle: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
+  stepDesc: { fontSize: 13, color: '#374151', marginTop: 2, lineHeight: 19 },
   recipeDoneBtn: {
+    marginTop: 8,
     backgroundColor: '#2E5A36',
     paddingVertical: 12,
     borderRadius: 10,
@@ -2100,6 +2267,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 18,
+  },
+  calendarSubCaption: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#2E5A36',
+    textAlign: 'center',
+    marginBottom: 8,
   },
   calendarHeader: {
     flexDirection: 'row',
@@ -2121,14 +2295,23 @@ const styles = StyleSheet.create({
   dayCellSelected: { backgroundColor: '#2E5A36' },
   dayCellText: { fontSize: 14, fontWeight: '600', color: '#222222' },
   dayCellTextSelected: { color: '#FFFFFF', fontWeight: '800' },
+  calendarFooter: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  calTodaySelectBtn: {
+    flex: 1,
+    backgroundColor: '#E6EFE8',
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  calTodaySelectText: { color: '#2E5A36', fontWeight: '700', fontSize: 13.5 },
   calCloseBtn: {
-    marginTop: 12,
+    flex: 1,
     backgroundColor: '#EEEEEE',
     paddingVertical: 10,
     borderRadius: 10,
     alignItems: 'center',
   },
-  calCloseText: { color: '#444444', fontWeight: '700' },
+  calCloseText: { color: '#444444', fontWeight: '700', fontSize: 13.5 },
   memoModalCard: {
     width: '100%',
     maxWidth: 360,
@@ -2211,7 +2394,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   journalDetailLine: { fontSize: 12.5, color: '#333333', marginBottom: 3 },
+  harvestLineRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
+  inlineCalendarBtn: { marginBottom: 3, paddingHorizontal: 3 },
+  inlineCalendarIcon: { fontSize: 14 },
+  bellToggleBtn: { marginBottom: 3, paddingHorizontal: 3 },
+  bellIcon: { fontSize: 15 },
+  bellActive: { opacity: 1, color: '#EAB308' },
+  bellInactive: { opacity: 0.45, color: '#9CA3AF' },
   elapsedDaysLine: { fontSize: 12.5, color: '#2E5A36', fontWeight: '700', marginTop: 2 },
+  journalDetailSub: { fontSize: 11.5, color: '#666666', marginTop: 3, lineHeight: 16 },
+  memoSavedBox: {
+    marginTop: 6,
+    padding: 8,
+    borderRadius: 7,
+    backgroundColor: '#F7F9F4',
+    borderWidth: 1,
+    borderColor: '#E2E8DD',
+  },
+  memoSavedLabel: { fontSize: 11, fontWeight: '700', color: '#2E5A36', marginBottom: 2 },
+  memoSavedText: { fontSize: 12.5, color: '#2B2B2B', lineHeight: 17 },
   journalActionRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
   memoIconBtn: { paddingVertical: 4, paddingHorizontal: 9, borderRadius: 6, backgroundColor: '#E6EFE8' },
   memoIconBtnText: { color: '#2E5A36', fontSize: 11.5, fontWeight: '700' },
