@@ -579,7 +579,6 @@ export default function App() {
   const [selectedRecipeFruit, setSelectedRecipeFruit] = useState<FruitInfo | null>(null);
   const [tradRecipeModalVisible, setTradRecipeModalVisible] = useState(false);
 
-  // 담금주 계산기 상태
   const [selectedFruit, setSelectedFruit] = useState<FruitInfo | null>(null);
   const [fruitDropdownOpen, setFruitDropdownOpen] = useState(false);
   const [fruitKg, setFruitKg] = useState('');
@@ -589,7 +588,6 @@ export default function App() {
   const [brewDate, setBrewDate] = useState(() => getTodayString());
   const [tipExpanded, setTipExpanded] = useState(false);
 
-  // 전통주 레시피/기록 상태
   const [tradBrewType, setTradBrewType] = useState<BrewStageType>('이양주');
   const [tradNuruk, setTradNuruk] = useState('');
   const [tradNurukG, setTradNurukG] = useState('');
@@ -606,26 +604,23 @@ export default function App() {
 
   const [currentDateNow, setCurrentDateNow] = useState<Date>(() => new Date());
 
-  // 달력 모달 상태
   const [calendarTarget, setCalendarTarget] = useState<CalendarTarget | null>(null);
   const [calSelectedDateStr, setCalSelectedDateStr] = useState<string>(() => getTodayString());
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
 
-  // 좌측 메뉴 & 펼침 상태 (시작 시 접힌 상태)
   const [menuOpen, setMenuOpen] = useState(false);
   const [damgeumSectionExpanded, setDamgeumSectionExpanded] = useState(false);
   const [tradSectionExpanded, setTradSectionExpanded] = useState(false);
   const [expandedJournalIds, setExpandedJournalIds] = useState<Record<string, boolean>>({});
   const [expandedTradIds, setExpandedTradIds] = useState<Record<string, boolean>>({});
 
-  // 저장된 레시피 폼 팝업 (상세 영역 클릭 시 토글)
   const [recipePopup, setRecipePopup] = useState<RecipePopupState>(null);
+  const [editingTradDraft, setEditingTradDraft] = useState<TraditionalJournalEntry | null>(null);
 
   const [journals, setJournals] = useState<JournalEntry[]>([]);
   const [tradJournals, setTradJournals] = useState<TraditionalJournalEntry[]>([]);
 
-  // 메모 모달
   const [memoModalVisible, setMemoModalVisible] = useState(false);
   const [editingJournalId, setEditingJournalId] = useState<string | null>(null);
   const [editingKind, setEditingKind] = useState<'damgeum' | 'trad'>('damgeum');
@@ -672,6 +667,7 @@ export default function App() {
     setFruitDropdownOpen(false);
     setMenuOpen(false);
     setRecipePopup(null);
+    setEditingTradDraft(null);
     setTradSectionExpanded(false);
     setDamgeumSectionExpanded(false);
     setExpandedTradIds({});
@@ -795,6 +791,86 @@ export default function App() {
     setCalendarTarget(target);
   };
 
+  const openTradPopup = (item: TraditionalJournalEntry) => {
+    const normalizedDeotsuls: DeotsulInput[] = [0, 1].map((idx) => {
+      const existing = item.deotsuls?.[idx];
+      return existing
+        ? { ...existing }
+        : {
+            riceType: '찹쌀',
+            riceKg: '0',
+            waterL: '0',
+            date: addDays(item.baseDate || getTodayString(), (idx + 1) * 2),
+            processMethod: '고두밥',
+          };
+    });
+
+    setEditingTradDraft({
+      ...item,
+      liquorName: item.liquorName ?? '',
+      baseProcessMethod: item.baseProcessMethod || '죽',
+      deotsuls: normalizedDeotsuls,
+    });
+    setRecipePopup({ kind: 'trad', item });
+  };
+
+  const handleChangePopupBrewType = (nextType: BrewStageType) => {
+    setEditingTradDraft((prev) => {
+      if (!prev) return prev;
+      const neededCount = nextType === '단양주' ? 0 : nextType === '이양주' ? 1 : 2;
+      const nextDeotsuls = [...(prev.deotsuls || [])];
+      while (nextDeotsuls.length < 2) {
+        nextDeotsuls.push({
+          riceType: '찹쌀',
+          riceKg: '0',
+          waterL: '0',
+          date: addDays(prev.baseDate || getTodayString(), (nextDeotsuls.length + 1) * 2),
+          processMethod: '고두밥',
+        });
+      }
+      return {
+        ...prev,
+        brewType: nextType,
+        deotsuls: nextDeotsuls.slice(0, Math.max(neededCount, 2)),
+      };
+    });
+  };
+
+  const handleSavePopupTradEdit = async () => {
+    if (!editingTradDraft) return;
+    Keyboard.dismiss();
+
+    const neededCount =
+      editingTradDraft.brewType === '단양주'
+        ? 0
+        : editingTradDraft.brewType === '이양주'
+        ? 1
+        : 2;
+
+    const cleanedEntry: TraditionalJournalEntry = {
+      ...editingTradDraft,
+      liquorName: (editingTradDraft.liquorName || '').trim(),
+      nuruk: (editingTradDraft.nuruk || '').trim() || '미입력',
+      nurukG: (editingTradDraft.nurukG || '').trim() || '0',
+      baseRiceKg: (editingTradDraft.baseRiceKg || '').trim() || '0',
+      baseWaterL: (editingTradDraft.baseWaterL || '').trim() || '0',
+      deotsuls: (editingTradDraft.deotsuls || []).slice(0, neededCount).map((d) => ({
+        ...d,
+        riceKg: (d.riceKg || '').trim() || '0',
+        waterL: (d.waterL || '').trim() || '0',
+      })),
+    };
+
+    const updated = tradJournals.map((entry) =>
+      entry.id === cleanedEntry.id ? cleanedEntry : entry
+    );
+    setTradJournals(updated);
+    await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
+    setEditingTradDraft(null);
+    setRecipePopup(null);
+    Alert.alert('저장 완료', `${formatTradHeading(cleanedEntry)} 내용이 저장되었습니다.`);
+  };
+
   const calendarDays = useMemo(() => {
     const firstDayOfWeek = new Date(calYear, calMonth, 1).getDay();
     const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
@@ -852,6 +928,11 @@ export default function App() {
       return;
     }
     if (calendarTarget.mode === 'trad_harvest_journal') {
+      setEditingTradDraft((prev) =>
+        prev && prev.id === calendarTarget.journalId
+          ? { ...prev, harvestDate: pickedDateStr }
+          : prev
+      );
       const updatedTrad = tradJournals.map((entry) =>
         entry.id === calendarTarget.journalId ? { ...entry, harvestDate: pickedDateStr } : entry
       );
@@ -943,6 +1024,9 @@ export default function App() {
       entry.id === journalId ? { ...entry, liquorName: nextName } : entry
     );
     setTradJournals(updated);
+    setEditingTradDraft((prev) =>
+      prev && prev.id === journalId ? { ...prev, liquorName: nextName } : prev
+    );
     setRecipePopup((prev) =>
       prev?.kind === 'trad' && prev.item.id === journalId
         ? { kind: 'trad', item: { ...prev.item, liquorName: nextName } }
@@ -1138,8 +1222,14 @@ export default function App() {
 
   const popupTradRatio = useMemo(() => {
     if (recipePopup?.kind !== 'trad') return null;
-    return buildTradRatioTable(recipePopup.item);
-  }, [recipePopup]);
+    const source = editingTradDraft ?? recipePopup.item;
+    const activeCount =
+      source.brewType === '단양주' ? 0 : source.brewType === '이양주' ? 1 : 2;
+    return buildTradRatioTable({
+      ...source,
+      deotsuls: (source.deotsuls || []).slice(0, activeCount),
+    });
+  }, [recipePopup, editingTradDraft]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -1152,6 +1242,7 @@ export default function App() {
             Keyboard.dismiss();
             setCurrentDateNow(new Date());
             setRecipePopup(null);
+            setEditingTradDraft(null);
             setTradSectionExpanded(false);
             setDamgeumSectionExpanded(false);
             setExpandedTradIds({});
@@ -1706,7 +1797,7 @@ export default function App() {
         </TouchableOpacity>
       </View>
 
-      {/* 과일 레시피 선택 그리드 (13종 그림 복구) */}
+      {/* 과일 레시피 선택 그리드 */}
       <Modal
         visible={recipePickerVisible}
         transparent
@@ -1959,6 +2050,7 @@ export default function App() {
         animationType="fade"
         onRequestClose={() => {
           setRecipePopup(null);
+          setEditingTradDraft(null);
           setMenuOpen(false);
         }}
       >
@@ -1969,6 +2061,7 @@ export default function App() {
               <TouchableOpacity
                 onPress={() => {
                   setRecipePopup(null);
+                  setEditingTradDraft(null);
                   setMenuOpen(false);
                 }}
               >
@@ -2026,13 +2119,14 @@ export default function App() {
                         <TouchableOpacity
                           activeOpacity={0.92}
                           style={styles.journalDetailBox}
-                          onPress={() =>
-                            setRecipePopup((prev) =>
-                              prev?.kind === 'trad' && prev.item.id === item.id
-                                ? null
-                                : { kind: 'trad', item }
-                            )
-                          }
+                          onPress={() => {
+                            if (recipePopup?.kind === 'trad' && recipePopup.item.id === item.id) {
+                              setEditingTradDraft(null);
+                              setRecipePopup(null);
+                            } else {
+                              openTradPopup(item);
+                            }
+                          }}
                         >
                           <Text style={styles.journalDetailLine}>
                             • 누룩: {item.nuruk} ({ratio.totalNurukG}g)
@@ -2143,13 +2237,14 @@ export default function App() {
                         <TouchableOpacity
                           activeOpacity={0.92}
                           style={styles.journalDetailBox}
-                          onPress={() =>
+                          onPress={() => {
+                            setEditingTradDraft(null);
                             setRecipePopup((prev) =>
                               prev?.kind === 'damgeum' && prev.item.id === item.id
                                 ? null
                                 : { kind: 'damgeum', item }
-                            )
-                          }
+                            );
+                          }}
                         >
                           <Text style={styles.journalDetailLine}>• 담근 날짜: {item.brewDate}</Text>
                           <Text style={styles.journalDetailLine}>• 담금 도수: {item.baseAbv}%</Text>
@@ -2239,34 +2334,44 @@ export default function App() {
             style={styles.drawerBackdrop}
             onPress={() => {
               setRecipePopup(null);
+              setEditingTradDraft(null);
               setMenuOpen(false);
             }}
           />
         </View>
       </Modal>
 
-      {/* 저장한 레시피 폼 팝업 */}
+      {/* 저장한 레시피 폼 팝업 (전통주 수정·저장 지원) */}
       <Modal
         visible={!!recipePopup}
         transparent
         animationType="fade"
-        onRequestClose={() => setRecipePopup(null)}
+        onRequestClose={() => {
+          setEditingTradDraft(null);
+          setRecipePopup(null);
+        }}
       >
         <View style={styles.modalCenterOverlay}>
           <TouchableOpacity
             style={StyleSheet.absoluteFillObject}
             activeOpacity={1}
-            onPress={() => setRecipePopup(null)}
+            onPress={() => {
+              setEditingTradDraft(null);
+              setRecipePopup(null);
+            }}
           />
           <View style={styles.recipePopupCard}>
             <TouchableOpacity
               style={styles.recipePopupHeader}
-              onPress={() => setRecipePopup(null)}
+              onPress={() => {
+                setEditingTradDraft(null);
+                setRecipePopup(null);
+              }}
               activeOpacity={0.75}
             >
               <Text style={styles.recipePopupTitle}>
-                {recipePopup?.kind === 'trad'
-                  ? formatTradHeading(recipePopup.item)
+                {recipePopup?.kind === 'trad' && editingTradDraft
+                  ? formatTradHeading(editingTradDraft)
                   : recipePopup?.kind === 'damgeum'
                   ? recipePopup.item.liquorName
                   : ''}
@@ -2276,31 +2381,43 @@ export default function App() {
 
             <ScrollView
               style={styles.recipePopupScroll}
-              contentContainerStyle={{ paddingBottom: 24 }}
+              contentContainerStyle={{ paddingBottom: 16 }}
               showsVerticalScrollIndicator
               nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
             >
-              {recipePopup?.kind === 'trad' && popupTradRatio ? (
+              {recipePopup?.kind === 'trad' && editingTradDraft && popupTradRatio ? (
                 <View>
+                  <Text style={styles.popupCompactLabel}>술 이름</Text>
+                  <TextInput
+                    style={styles.popupEditInput}
+                    value={editingTradDraft.liquorName ?? ''}
+                    onChangeText={(val) =>
+                      setEditingTradDraft((prev) => (prev ? { ...prev, liquorName: val } : prev))
+                    }
+                    placeholder="예: 석탄주"
+                  />
+
                   <Text style={styles.popupCompactLabel}>종류 (덧술 개수 자동 반영)</Text>
                   <View style={styles.popupSegRow}>
                     {(['단양주', '이양주', '삼양주'] as BrewStageType[]).map((t) => (
-                      <View
+                      <TouchableOpacity
                         key={t}
                         style={[
                           styles.popupSegBtn,
-                          recipePopup.item.brewType === t && styles.segmentBtnActive,
+                          editingTradDraft.brewType === t && styles.segmentBtnActive,
                         ]}
+                        onPress={() => handleChangePopupBrewType(t)}
                       >
                         <Text
                           style={[
                             styles.popupSegText,
-                            recipePopup.item.brewType === t && styles.segmentBtnTextActive,
+                            editingTradDraft.brewType === t && styles.segmentBtnTextActive,
                           ]}
                         >
                           {t}
                         </Text>
-                      </View>
+                      </TouchableOpacity>
                     ))}
                   </View>
 
@@ -2308,70 +2425,95 @@ export default function App() {
                     <Text style={styles.popupStageTitle}>밑술</Text>
                     <View style={styles.popupSegRow}>
                       {(['맵쌀', '찹쌀'] as RiceType[]).map((rt) => (
-                        <View
+                        <TouchableOpacity
                           key={rt}
                           style={[
                             styles.popupSegBtn,
-                            recipePopup.item.baseRiceType === rt && styles.segmentBtnActive,
+                            editingTradDraft.baseRiceType === rt && styles.segmentBtnActive,
                           ]}
+                          onPress={() =>
+                            setEditingTradDraft((prev) =>
+                              prev ? { ...prev, baseRiceType: rt } : prev
+                            )
+                          }
                         >
                           <Text
                             style={[
                               styles.popupSegText,
-                              recipePopup.item.baseRiceType === rt && styles.segmentBtnTextActive,
+                              editingTradDraft.baseRiceType === rt && styles.segmentBtnTextActive,
                             ]}
                           >
                             {rt}
                           </Text>
-                        </View>
+                        </TouchableOpacity>
                       ))}
                     </View>
 
                     <View style={styles.popupGrid2}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.popupMiniSub}>쌀양</Text>
-                        <View style={styles.popupReadBoxCompact}>
-                          <Text style={styles.popupReadValCompact}>
-                            {recipePopup.item.baseRiceKg} kg
-                          </Text>
-                        </View>
+                        <Text style={styles.popupMiniSub}>쌀양 (kg)</Text>
+                        <TextInput
+                          style={styles.popupEditInput}
+                          keyboardType="decimal-pad"
+                          value={editingTradDraft.baseRiceKg}
+                          onChangeText={(val) =>
+                            setEditingTradDraft((prev) =>
+                              prev ? { ...prev, baseRiceKg: val } : prev
+                            )
+                          }
+                        />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.popupMiniSub}>물양</Text>
-                        <View style={styles.popupReadBoxCompact}>
-                          <Text style={styles.popupReadValCompact}>
-                            {recipePopup.item.baseWaterL} L
-                          </Text>
-                        </View>
+                        <Text style={styles.popupMiniSub}>물양 (L)</Text>
+                        <TextInput
+                          style={styles.popupEditInput}
+                          keyboardType="decimal-pad"
+                          value={editingTradDraft.baseWaterL}
+                          onChangeText={(val) =>
+                            setEditingTradDraft((prev) =>
+                              prev ? { ...prev, baseWaterL: val } : prev
+                            )
+                          }
+                        />
                       </View>
                     </View>
 
                     <View style={styles.popupGrid2}>
                       <View style={{ flex: 1.3 }}>
                         <Text style={styles.popupMiniSub}>누룩 종류</Text>
-                        <View style={styles.popupReadBoxCompact}>
-                          <Text style={styles.popupReadValCompact} numberOfLines={1}>
-                            {recipePopup.item.nuruk}
-                          </Text>
-                        </View>
+                        <TextInput
+                          style={styles.popupEditInput}
+                          value={editingTradDraft.nuruk}
+                          onChangeText={(val) =>
+                            setEditingTradDraft((prev) => (prev ? { ...prev, nuruk: val } : prev))
+                          }
+                        />
                       </View>
                       <View style={{ flex: 0.9 }}>
-                        <Text style={styles.popupMiniSub}>누룩양</Text>
-                        <View style={styles.popupReadBoxCompact}>
-                          <Text style={styles.popupReadValCompact}>
-                            {popupTradRatio.totalNurukG} g
-                          </Text>
-                        </View>
+                        <Text style={styles.popupMiniSub}>누룩양 (g)</Text>
+                        <TextInput
+                          style={styles.popupEditInput}
+                          keyboardType="decimal-pad"
+                          value={editingTradDraft.nurukG}
+                          onChangeText={(val) =>
+                            setEditingTradDraft((prev) => (prev ? { ...prev, nurukG: val } : prev))
+                          }
+                        />
                       </View>
                     </View>
 
                     <View style={styles.popupProcessRow}>
                       {PROCESS_METHODS.map((method) => {
-                        const active = (recipePopup.item.baseProcessMethod || '죽') === method;
+                        const active = (editingTradDraft.baseProcessMethod || '죽') === method;
                         return (
-                          <View
+                          <TouchableOpacity
                             key={method}
                             style={[styles.popupProcessChip, active && styles.checkBoxBtnActive]}
+                            onPress={() =>
+                              setEditingTradDraft((prev) =>
+                                prev ? { ...prev, baseProcessMethod: method } : prev
+                              )
+                            }
                           >
                             <Text
                               style={[
@@ -2382,106 +2524,194 @@ export default function App() {
                             >
                               {active ? `☑${method}` : `☐${method}`}
                             </Text>
-                          </View>
+                          </TouchableOpacity>
                         );
                       })}
                     </View>
 
                     <Text style={styles.popupMiniSub}>밑술 날짜</Text>
-                    <View style={styles.popupReadBoxCompact}>
-                      <Text style={styles.popupReadValCompact}>{recipePopup.item.baseDate}</Text>
-                    </View>
+                    <TextInput
+                      style={styles.popupEditInput}
+                      value={editingTradDraft.baseDate}
+                      onChangeText={(val) =>
+                        setEditingTradDraft((prev) => (prev ? { ...prev, baseDate: val } : prev))
+                      }
+                      placeholder="YYYY-MM-DD"
+                    />
                   </View>
 
-                  {recipePopup.item.deotsuls.map((d, i) => (
-                    <View key={`p-d-${i}`} style={styles.popupStageBox}>
-                      <Text style={styles.popupStageTitle}>덧술 {i + 1}</Text>
-                      <View style={styles.popupSegRow}>
-                        {(['맵쌀', '찹쌀'] as RiceType[]).map((rt) => (
-                          <View
-                            key={rt}
-                            style={[
-                              styles.popupSegBtn,
-                              d.riceType === rt && styles.segmentBtnActive,
-                            ]}
-                          >
-                            <Text
+                  {(editingTradDraft.deotsuls || [])
+                    .slice(
+                      0,
+                      editingTradDraft.brewType === '단양주'
+                        ? 0
+                        : editingTradDraft.brewType === '이양주'
+                        ? 1
+                        : 2
+                    )
+                    .map((d, i) => (
+                      <View key={`p-d-${i}`} style={styles.popupStageBox}>
+                        <Text style={styles.popupStageTitle}>덧술 {i + 1}</Text>
+                        <View style={styles.popupSegRow}>
+                          {(['맵쌀', '찹쌀'] as RiceType[]).map((rt) => (
+                            <TouchableOpacity
+                              key={rt}
                               style={[
-                                styles.popupSegText,
-                                d.riceType === rt && styles.segmentBtnTextActive,
+                                styles.popupSegBtn,
+                                d.riceType === rt && styles.segmentBtnActive,
                               ]}
+                              onPress={() =>
+                                setEditingTradDraft((prev) => {
+                                  if (!prev) return prev;
+                                  const next = [...prev.deotsuls];
+                                  next[i] = { ...next[i], riceType: rt };
+                                  return { ...prev, deotsuls: next };
+                                })
+                              }
                             >
-                              {rt}
-                            </Text>
+                              <Text
+                                style={[
+                                  styles.popupSegText,
+                                  d.riceType === rt && styles.segmentBtnTextActive,
+                                ]}
+                              >
+                                {rt}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                        <View style={styles.popupGrid2}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.popupMiniSub}>쌀양 (kg)</Text>
+                            <TextInput
+                              style={styles.popupEditInput}
+                              keyboardType="decimal-pad"
+                              value={d.riceKg}
+                              onChangeText={(val) =>
+                                setEditingTradDraft((prev) => {
+                                  if (!prev) return prev;
+                                  const next = [...prev.deotsuls];
+                                  next[i] = { ...next[i], riceKg: val };
+                                  return { ...prev, deotsuls: next };
+                                })
+                              }
+                            />
                           </View>
-                        ))}
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.popupMiniSub}>물양 (L)</Text>
+                            <TextInput
+                              style={styles.popupEditInput}
+                              keyboardType="decimal-pad"
+                              value={d.waterL}
+                              onChangeText={(val) =>
+                                setEditingTradDraft((prev) => {
+                                  if (!prev) return prev;
+                                  const next = [...prev.deotsuls];
+                                  next[i] = { ...next[i], waterL: val };
+                                  return { ...prev, deotsuls: next };
+                                })
+                              }
+                            />
+                          </View>
+                          <View style={{ flex: 1.25 }}>
+                            <Text style={styles.popupMiniSub}>날짜</Text>
+                            <TextInput
+                              style={styles.popupEditInput}
+                              value={d.date}
+                              onChangeText={(val) =>
+                                setEditingTradDraft((prev) => {
+                                  if (!prev) return prev;
+                                  const next = [...prev.deotsuls];
+                                  next[i] = { ...next[i], date: val };
+                                  return { ...prev, deotsuls: next };
+                                })
+                              }
+                              placeholder="YYYY-MM-DD"
+                            />
+                          </View>
+                        </View>
                       </View>
-                      <View style={styles.popupGrid2}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.popupMiniSub}>쌀양</Text>
-                          <View style={styles.popupReadBoxCompact}>
-                            <Text style={styles.popupReadValCompact}>{d.riceKg || 0} kg</Text>
-                          </View>
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.popupMiniSub}>물양</Text>
-                          <View style={styles.popupReadBoxCompact}>
-                            <Text style={styles.popupReadValCompact}>{d.waterL || 0} L</Text>
-                          </View>
-                        </View>
-                        <View style={{ flex: 1.2 }}>
-                          <Text style={styles.popupMiniSub}>날짜</Text>
-                          <View style={styles.popupReadBoxCompact}>
-                            <Text style={styles.popupReadValCompact}>{d.date}</Text>
-                          </View>
-                        </View>
-                      </View>
-                    </View>
-                  ))}
+                    ))}
 
                   <Text style={styles.popupCompactLabel}>채주 날짜</Text>
-                  <View style={styles.popupReadBoxCompact}>
-                    <Text style={styles.popupReadValCompact}>
-                      {recipePopup.item.harvestDate
-                        ? `${recipePopup.item.harvestDate} (숙성 ${getDPlusLabel(
-                            recipePopup.item.harvestDate,
-                            currentDateNow
-                          )})`
-                        : '비어 있음'}
-                    </Text>
+                  <View style={styles.dateRow}>
+                    <TouchableOpacity
+                      style={[styles.popupEditInput, { flex: 1, justifyContent: 'center' }]}
+                      onPress={() =>
+                        openCalendarForTarget(
+                          {
+                            mode: 'trad_harvest_journal',
+                            journalId: editingTradDraft.id,
+                            title: formatTradHeading(editingTradDraft),
+                          },
+                          editingTradDraft.harvestDate
+                        )
+                      }
+                    >
+                      <Text style={styles.popupReadValCompact}>
+                        {editingTradDraft.harvestDate
+                          ? `${editingTradDraft.harvestDate} (숙성 ${getDPlusLabel(
+                              editingTradDraft.harvestDate,
+                              currentDateNow
+                            )})`
+                          : '비어 있음 (달력 선택)'}
+                      </Text>
+                    </TouchableOpacity>
+                    {editingTradDraft.harvestDate ? (
+                      <TouchableOpacity
+                        style={styles.popupClearBtn}
+                        onPress={() =>
+                          setEditingTradDraft((prev) =>
+                            prev ? { ...prev, harvestDate: '' } : prev
+                          )
+                        }
+                      >
+                        <Text style={styles.popupClearBtnText}>비움</Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
 
                   <View style={styles.popupCheckRow}>
-                    <View
+                    <TouchableOpacity
                       style={[
                         styles.popupCheckPill,
-                        recipePopup.item.filterBase && styles.checkBoxBtnActive,
+                        editingTradDraft.filterBase && styles.checkBoxBtnActive,
                       ]}
+                      onPress={() =>
+                        setEditingTradDraft((prev) =>
+                          prev ? { ...prev, filterBase: !prev.filterBase } : prev
+                        )
+                      }
                     >
                       <Text
                         style={[
                           styles.popupCheckText,
-                          recipePopup.item.filterBase && styles.checkBoxTextActive,
+                          editingTradDraft.filterBase && styles.checkBoxTextActive,
                         ]}
                       >
-                        {recipePopup.item.filterBase ? '☑ 밑술 거름' : '☐ 밑술 거름'}
+                        {editingTradDraft.filterBase ? '☑ 밑술 거름' : '☐ 밑술 거름'}
                       </Text>
-                    </View>
-                    <View
+                    </TouchableOpacity>
+                    <TouchableOpacity
                       style={[
                         styles.popupCheckPill,
-                        recipePopup.item.beopje && styles.checkBoxBtnActive,
+                        editingTradDraft.beopje && styles.checkBoxBtnActive,
                       ]}
+                      onPress={() =>
+                        setEditingTradDraft((prev) =>
+                          prev ? { ...prev, beopje: !prev.beopje } : prev
+                        )
+                      }
                     >
                       <Text
                         style={[
                           styles.popupCheckText,
-                          recipePopup.item.beopje && styles.checkBoxTextActive,
+                          editingTradDraft.beopje && styles.checkBoxTextActive,
                         ]}
                       >
-                        {recipePopup.item.beopje ? '☑ 법제' : '☐ 법제'}
+                        {editingTradDraft.beopje ? '☑ 법제' : '☐ 법제'}
                       </Text>
-                    </View>
+                    </TouchableOpacity>
                   </View>
 
                   <View style={styles.popupRatioBox}>
@@ -2582,6 +2812,16 @@ export default function App() {
                 </View>
               ) : null}
             </ScrollView>
+
+            {recipePopup?.kind === 'trad' && editingTradDraft ? (
+              <TouchableOpacity
+                style={styles.popupSaveBtn}
+                onPress={handleSavePopupTradEdit}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.popupSaveBtnText}>저장</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
       </Modal>
@@ -2953,6 +3193,28 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   popupReadValCompact: { fontSize: 12.5, fontWeight: '700', color: '#222222' },
+  popupEditInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#222222',
+  },
+  popupClearBtn: {
+    backgroundColor: '#E5E7EB',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+  },
+  popupClearBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#374151',
+  },
   popupProcessRow: {
     flexDirection: 'row',
     gap: 3,
@@ -2991,6 +3253,18 @@ const styles = StyleSheet.create({
   },
   popupRatioTitle: { fontSize: 11.5, fontWeight: '800', color: '#243E2B', marginBottom: 4 },
   popupTableCell: { flex: 1, fontSize: 10, color: '#222222', textAlign: 'center' },
+  popupSaveBtn: {
+    marginTop: 8,
+    backgroundColor: '#2E5A36',
+    borderRadius: 11,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  popupSaveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
   recipePickerCard: {
     width: '100%',
     maxWidth: 390,
