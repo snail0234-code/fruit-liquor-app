@@ -476,6 +476,57 @@ const getBottleRecommendation = (
   return { totalFillL: rawTotalL.toFixed(2), recommendation };
 };
 
+const buildTradRatioTable = (entry: {
+  baseRiceKg: string;
+  baseWaterL: string;
+  nurukG: string;
+  baseDate: string;
+  baseRiceType: RiceType;
+  deotsuls: DeotsulInput[];
+}) => {
+  const baseRiceG = (parseFloat(entry.baseRiceKg) || 0) * 1000;
+  const baseWaterG = (parseFloat(entry.baseWaterL) || 0) * 1000;
+  const parsedNurukG = parseFloat(entry.nurukG);
+  const baseNurukVal = !isNaN(parsedNurukG) && parsedNurukG > 0 ? parsedNurukG : baseRiceG * 0.4;
+
+  const rows: Array<{
+    step: string;
+    grainG: number;
+    waterG: number | null;
+    nurukG: number | null;
+    method: string;
+  }> = [
+    {
+      step: `밑술 (${(entry.baseDate || '').slice(5)})`,
+      grainG: Math.round(baseRiceG),
+      waterG: Math.round(baseWaterG),
+      nurukG: Math.round(baseNurukVal),
+      method: `죽 (${entry.baseRiceType})`,
+    },
+  ];
+
+  (entry.deotsuls || []).forEach((d, idx) => {
+    const dGrainG = (parseFloat(d.riceKg) || 0) * 1000;
+    const dWaterG = (parseFloat(d.waterL) || 0) * 1000;
+    rows.push({
+      step: `덧술 ${idx + 1} (${(d.date || '').slice(5)})`,
+      grainG: Math.round(dGrainG),
+      waterG: dWaterG > 0 ? Math.round(dWaterG) : null,
+      nurukG: null,
+      method: `${d.processMethod || '고두밥'} (${d.riceType})`,
+    });
+  });
+
+  const totalGrainG = rows.reduce((acc, r) => acc + r.grainG, 0);
+  const totalWaterG = rows.reduce((acc, r) => acc + (r.waterG || 0), 0);
+  const totalNurukG = rows.reduce((acc, r) => acc + (r.nurukG || 0), 0);
+
+  const waterRatio = totalGrainG > 0 ? (totalWaterG / totalGrainG).toFixed(2) : '0.00';
+  const nurukRatio = totalGrainG > 0 ? (totalNurukG / totalGrainG).toFixed(3) : '0.000';
+
+  return { rows, totalGrainG, totalWaterG, totalNurukG, waterRatio, nurukRatio };
+};
+
 async function registerForNotificationsAsync() {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('harvest-reminder', {
@@ -578,49 +629,18 @@ export default function App() {
     return { label: '양조중', dPlus: getDPlusLabel(baseDate, currentDateNow) };
   }, [harvestDate, baseDate, currentDateNow]);
 
-  const ratioTableData = useMemo(() => {
-    const baseRiceG = (parseFloat(baseRiceKg) || 0) * 1000;
-    const baseWaterG = (parseFloat(baseWaterL) || 0) * 1000;
-    const parsedNurukG = parseFloat(tradNurukG);
-    const baseNurukVal = !isNaN(parsedNurukG) && parsedNurukG > 0 ? parsedNurukG : baseRiceG * 0.4;
-
-    const rows: Array<{
-      step: string;
-      grainG: number;
-      waterG: number | null;
-      nurukG: number | null;
-      method: string;
-    }> = [
-      {
-        step: `밑술 (${baseDate.slice(5)})`,
-        grainG: Math.round(baseRiceG),
-        waterG: Math.round(baseWaterG),
-        nurukG: Math.round(baseNurukVal),
-        method: `죽 (${baseRiceType})`,
-      },
-    ];
-
-    activeDeotsuls.forEach((d, idx) => {
-      const dGrainG = (parseFloat(d.riceKg) || 0) * 1000;
-      const dWaterG = (parseFloat(d.waterL) || 0) * 1000;
-      rows.push({
-        step: `덧술 ${idx + 1} (${d.date.slice(5)})`,
-        grainG: Math.round(dGrainG),
-        waterG: dWaterG > 0 ? Math.round(dWaterG) : null,
-        nurukG: null,
-        method: `${d.processMethod || '고두밥'} (${d.riceType})`,
-      });
-    });
-
-    const totalGrainG = rows.reduce((acc, r) => acc + r.grainG, 0);
-    const totalWaterG = rows.reduce((acc, r) => acc + (r.waterG || 0), 0);
-    const totalNurukVal = rows.reduce((acc, r) => acc + (r.nurukG || 0), 0);
-
-    const waterRatio = totalGrainG > 0 ? (totalWaterG / totalGrainG).toFixed(2) : '0.00';
-    const nurukRatio = totalGrainG > 0 ? (totalNurukVal / totalGrainG).toFixed(3) : '0.000';
-
-    return { rows, totalGrainG, totalWaterG, totalNurukG: totalNurukVal, waterRatio, nurukRatio };
-  }, [baseRiceKg, baseWaterL, tradNurukG, baseDate, baseRiceType, activeDeotsuls]);
+  const ratioTableData = useMemo(
+    () =>
+      buildTradRatioTable({
+        baseRiceKg,
+        baseWaterL,
+        nurukG: tradNurukG,
+        baseDate,
+        baseRiceType,
+        deotsuls: activeDeotsuls,
+      }),
+    [baseRiceKg, baseWaterL, tradNurukG, baseDate, baseRiceType, activeDeotsuls]
+  );
 
   const resetToTopCalculator = () => {
     Keyboard.dismiss();
@@ -961,12 +981,17 @@ export default function App() {
   const handleSaveTraditionalJournal = async () => {
     Keyboard.dismiss();
     const nextNum = tradJournals.length + 1;
+    const computedNurukG =
+      tradNurukG.trim() && parseFloat(tradNurukG) > 0
+        ? tradNurukG.trim()
+        : String(ratioTableData.totalNurukG);
+
     const newEntry: TraditionalJournalEntry = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       title: `전통주#${nextNum}`,
       brewType: tradBrewType,
       nuruk: tradNuruk.trim() || '미입력',
-      nurukG: tradNurukG.trim() || String(ratioTableData.totalNurukG),
+      nurukG: computedNurukG,
       baseRiceType,
       baseRiceKg: baseRiceKg || '0',
       baseWaterL: baseWaterL || '0',
@@ -1047,6 +1072,11 @@ export default function App() {
   };
 
   const fruitLabelName = selectedFruit ? selectedFruit.name : '과일 미선택';
+
+  const popupTradRatio = useMemo(() => {
+    if (recipePopup?.kind !== 'trad') return null;
+    return buildTradRatioTable(recipePopup.item);
+  }, [recipePopup]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -1834,7 +1864,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 좌측 메뉴 (원래 펼침 구조 복구) */}
+      {/* 좌측 메뉴 */}
       <Modal
         visible={menuOpen}
         transparent
@@ -1870,6 +1900,7 @@ export default function App() {
               {tradSectionExpanded &&
                 tradJournals.map((item) => {
                   const isExpanded = !!expandedTradIds[item.id];
+                  const ratio = buildTradRatioTable(item);
                   return (
                     <View key={item.id} style={styles.journalCard}>
                       <TouchableOpacity
@@ -1897,7 +1928,7 @@ export default function App() {
                           }
                         >
                           <Text style={styles.journalDetailLine}>
-                            • 누룩: {item.nuruk} ({item.nurukG || 0}g)
+                            • 누룩: {item.nuruk} ({ratio.totalNurukG}g)
                           </Text>
                           <Text style={styles.journalDetailLine}>
                             • 밑술: {item.baseRiceType} {item.baseRiceKg}kg / 물 {item.baseWaterL}L
@@ -2082,7 +2113,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 저장한 레시피 폼 팝업 (다시 누르면 닫힘) */}
+      {/* 저장한 레시피 폼 팝업 (전체 내용·덧술·채주·체크·비율표 표시, 다시 누르면 닫힘) */}
       <Modal
         visible={!!recipePopup}
         transparent
@@ -2110,22 +2141,22 @@ export default function App() {
               <Text style={styles.recipePopupCloseHint}>다시 눌러 닫기 ✕</Text>
             </TouchableOpacity>
 
-            <ScrollView style={{ maxHeight: SCREEN_HEIGHT * 0.68 }}>
-              {recipePopup?.kind === 'trad' ? (
+            <ScrollView style={{ maxHeight: SCREEN_HEIGHT * 0.8 }}>
+              {recipePopup?.kind === 'trad' && popupTradRatio ? (
                 <View>
-                  <Text style={styles.popupLabel}>종류</Text>
-                  <View style={styles.segmentRow}>
+                  <Text style={styles.popupCompactLabel}>종류 (덧술 개수 자동 반영)</Text>
+                  <View style={styles.popupSegRow}>
                     {(['단양주', '이양주', '삼양주'] as BrewStageType[]).map((t) => (
                       <View
                         key={t}
                         style={[
-                          styles.segmentBtn,
+                          styles.popupSegBtn,
                           recipePopup.item.brewType === t && styles.segmentBtnActive,
                         ]}
                       >
                         <Text
                           style={[
-                            styles.segmentBtnText,
+                            styles.popupSegText,
                             recipePopup.item.brewType === t && styles.segmentBtnTextActive,
                           ]}
                         >
@@ -2135,20 +2166,20 @@ export default function App() {
                     ))}
                   </View>
 
-                  <View style={styles.stageBox}>
-                    <Text style={styles.stageTitle}>밑술</Text>
-                    <View style={styles.segmentRow}>
+                  <View style={styles.popupStageBox}>
+                    <Text style={styles.popupStageTitle}>밑술</Text>
+                    <View style={styles.popupSegRow}>
                       {(['맵쌀', '찹쌀'] as RiceType[]).map((rt) => (
                         <View
                           key={rt}
                           style={[
-                            styles.segmentBtn,
+                            styles.popupSegBtn,
                             recipePopup.item.baseRiceType === rt && styles.segmentBtnActive,
                           ]}
                         >
                           <Text
                             style={[
-                              styles.segmentBtnText,
+                              styles.popupSegText,
                               recipePopup.item.baseRiceType === rt && styles.segmentBtnTextActive,
                             ]}
                           >
@@ -2158,86 +2189,229 @@ export default function App() {
                       ))}
                     </View>
 
-                    <Text style={styles.subLabel}>쌀양 (kg)</Text>
-                    <View style={styles.popupReadBox}>
-                      <Text style={styles.popupReadVal}>{recipePopup.item.baseRiceKg} kg</Text>
+                    <View style={styles.popupGrid2}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.popupMiniSub}>쌀양</Text>
+                        <View style={styles.popupReadBoxCompact}>
+                          <Text style={styles.popupReadValCompact}>
+                            {recipePopup.item.baseRiceKg} kg
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.popupMiniSub}>물양</Text>
+                        <View style={styles.popupReadBoxCompact}>
+                          <Text style={styles.popupReadValCompact}>
+                            {recipePopup.item.baseWaterL} L
+                          </Text>
+                        </View>
+                      </View>
                     </View>
 
-                    <Text style={styles.subLabel}>물양 (L)</Text>
-                    <View style={styles.popupReadBox}>
-                      <Text style={styles.popupReadVal}>{recipePopup.item.baseWaterL} L</Text>
+                    <View style={styles.popupGrid2}>
+                      <View style={{ flex: 1.3 }}>
+                        <Text style={styles.popupMiniSub}>누룩 종류</Text>
+                        <View style={styles.popupReadBoxCompact}>
+                          <Text style={styles.popupReadValCompact} numberOfLines={1}>
+                            {recipePopup.item.nuruk}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={{ flex: 0.9 }}>
+                        <Text style={styles.popupMiniSub}>누룩양</Text>
+                        <View style={styles.popupReadBoxCompact}>
+                          <Text style={styles.popupReadValCompact}>
+                            {popupTradRatio.totalNurukG} g
+                          </Text>
+                        </View>
+                      </View>
                     </View>
 
-                    <Text style={styles.subLabel}>누룩 종류</Text>
-                    <View style={styles.popupReadBox}>
-                      <Text style={styles.popupReadVal}>{recipePopup.item.nuruk}</Text>
-                    </View>
-
-                    <Text style={styles.subLabel}>누룩양 (g)</Text>
-                    <View style={styles.popupReadBox}>
-                      <Text style={styles.popupReadVal}>{recipePopup.item.nurukG || 0} g</Text>
-                    </View>
-
-                    <Text style={styles.subLabel}>밑술 날짜</Text>
-                    <View style={styles.popupReadBox}>
-                      <Text style={styles.popupReadVal}>{recipePopup.item.baseDate}</Text>
+                    <Text style={styles.popupMiniSub}>밑술 날짜</Text>
+                    <View style={styles.popupReadBoxCompact}>
+                      <Text style={styles.popupReadValCompact}>{recipePopup.item.baseDate}</Text>
                     </View>
                   </View>
 
                   {recipePopup.item.deotsuls.map((d, i) => (
-                    <View key={`p-d-${i}`} style={styles.stageBox}>
-                      <Text style={styles.stageTitle}>덧술 {i + 1}</Text>
-                      <Text style={styles.journalDetailLine}>
-                        • {d.riceType} {d.riceKg || 0}kg / 물 {d.waterL || 0}L ({d.date})
-                      </Text>
+                    <View key={`p-d-${i}`} style={styles.popupStageBox}>
+                      <Text style={styles.popupStageTitle}>덧술 {i + 1}</Text>
+                      <View style={styles.popupSegRow}>
+                        {(['맵쌀', '찹쌀'] as RiceType[]).map((rt) => (
+                          <View
+                            key={rt}
+                            style={[
+                              styles.popupSegBtn,
+                              d.riceType === rt && styles.segmentBtnActive,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.popupSegText,
+                                d.riceType === rt && styles.segmentBtnTextActive,
+                              ]}
+                            >
+                              {rt}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                      <View style={styles.popupGrid2}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.popupMiniSub}>쌀양</Text>
+                          <View style={styles.popupReadBoxCompact}>
+                            <Text style={styles.popupReadValCompact}>{d.riceKg || 0} kg</Text>
+                          </View>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.popupMiniSub}>물양</Text>
+                          <View style={styles.popupReadBoxCompact}>
+                            <Text style={styles.popupReadValCompact}>{d.waterL || 0} L</Text>
+                          </View>
+                        </View>
+                        <View style={{ flex: 1.2 }}>
+                          <Text style={styles.popupMiniSub}>날짜</Text>
+                          <View style={styles.popupReadBoxCompact}>
+                            <Text style={styles.popupReadValCompact}>{d.date}</Text>
+                          </View>
+                        </View>
+                      </View>
                     </View>
                   ))}
 
-                  <Text style={styles.popupLabel}>채주 날짜</Text>
-                  <View style={styles.popupReadBox}>
-                    <Text style={styles.popupReadVal}>
+                  <Text style={styles.popupCompactLabel}>채주 날짜</Text>
+                  <View style={styles.popupReadBoxCompact}>
+                    <Text style={styles.popupReadValCompact}>
                       {recipePopup.item.harvestDate || '비어 있음'}
                     </Text>
                   </View>
 
-                  <Text style={styles.journalDetailLine}>
-                    • 체크: 밑술거름 {recipePopup.item.filterBase ? '✓' : '✕'} / 법제{' '}
-                    {recipePopup.item.beopje ? '✓' : '✕'}
-                  </Text>
+                  <View style={styles.popupCheckRow}>
+                    <View
+                      style={[
+                        styles.popupCheckPill,
+                        recipePopup.item.filterBase && styles.checkBoxBtnActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.popupCheckText,
+                          recipePopup.item.filterBase && styles.checkBoxTextActive,
+                        ]}
+                      >
+                        {recipePopup.item.filterBase ? '☑ 밑술 거름' : '☐ 밑술 거름'}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.popupCheckPill,
+                        recipePopup.item.beopje && styles.checkBoxBtnActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.popupCheckText,
+                          recipePopup.item.beopje && styles.checkBoxTextActive,
+                        ]}
+                      >
+                        {recipePopup.item.beopje ? '☑ 법제' : '☐ 법제'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.popupRatioBox}>
+                    <Text style={styles.popupRatioTitle}>
+                      주방문 곡대비 비율표 (곡 {popupTradRatio.totalGrainG.toLocaleString()}g)
+                    </Text>
+                    <View style={styles.tableHeaderRow}>
+                      <Text style={[styles.popupTableCell, styles.tableHeader, { flex: 1.3 }]}>
+                        단계
+                      </Text>
+                      <Text style={[styles.popupTableCell, styles.tableHeader]}>곡</Text>
+                      <Text style={[styles.popupTableCell, styles.tableHeader]}>물</Text>
+                      <Text style={[styles.popupTableCell, styles.tableHeader]}>누룩</Text>
+                      <Text style={[styles.popupTableCell, styles.tableHeader, { flex: 1.2 }]}>
+                        가공
+                      </Text>
+                    </View>
+                    {popupTradRatio.rows.map((row, idx) => (
+                      <View key={`pr-${idx}`} style={styles.tableBodyRow}>
+                        <Text style={[styles.popupTableCell, { flex: 1.3 }]}>{row.step}</Text>
+                        <Text style={styles.popupTableCell}>{row.grainG.toLocaleString()}g</Text>
+                        <Text style={styles.popupTableCell}>
+                          {row.waterG !== null ? `${row.waterG.toLocaleString()}g` : '-'}
+                        </Text>
+                        <Text style={styles.popupTableCell}>
+                          {row.nurukG !== null ? `${row.nurukG.toLocaleString()}g` : '-'}
+                        </Text>
+                        <Text style={[styles.popupTableCell, { flex: 1.2 }]}>{row.method}</Text>
+                      </View>
+                    ))}
+                    <View style={styles.tableRatioRow}>
+                      <Text style={[styles.popupTableCell, styles.ratioBold, { flex: 1.3 }]}>
+                        곡대비 비율
+                      </Text>
+                      <Text style={[styles.popupTableCell, styles.ratioBold]}>1</Text>
+                      <Text style={[styles.popupTableCell, styles.ratioBold]}>
+                        {popupTradRatio.waterRatio}
+                      </Text>
+                      <Text style={[styles.popupTableCell, styles.ratioBold]}>
+                        {popupTradRatio.nurukRatio}
+                      </Text>
+                      <Text style={[styles.popupTableCell, styles.ratioBold, { flex: 1.2 }]}>
+                        자동계산
+                      </Text>
+                    </View>
+                  </View>
                 </View>
               ) : recipePopup?.kind === 'damgeum' ? (
                 <View>
-                  <Text style={styles.popupLabel}>과일 종류</Text>
-                  <View style={styles.popupReadBox}>
-                    <Text style={styles.popupReadVal}>
+                  <Text style={styles.popupCompactLabel}>과일 종류</Text>
+                  <View style={styles.popupReadBoxCompact}>
+                    <Text style={styles.popupReadValCompact}>
                       {recipePopup.item.fruitName} ({recipePopup.item.liquorName})
                     </Text>
                   </View>
 
-                  <Text style={styles.popupLabel}>과일 무게 / 담금주 용량</Text>
-                  <View style={styles.popupReadBox}>
-                    <Text style={styles.popupReadVal}>
-                      과일 {recipePopup.item.fruitKg}kg / 술 {recipePopup.item.liquorL}L
-                    </Text>
+                  <View style={styles.popupGrid2}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.popupMiniSub}>과일 무게</Text>
+                      <View style={styles.popupReadBoxCompact}>
+                        <Text style={styles.popupReadValCompact}>{recipePopup.item.fruitKg} kg</Text>
+                      </View>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.popupMiniSub}>담금주 용량</Text>
+                      <View style={styles.popupReadBoxCompact}>
+                        <Text style={styles.popupReadValCompact}>{recipePopup.item.liquorL} L</Text>
+                      </View>
+                    </View>
                   </View>
 
-                  <Text style={styles.popupLabel}>담금 도수 / 예상 도수</Text>
-                  <View style={styles.popupReadBox}>
-                    <Text style={styles.popupReadVal}>
-                      {recipePopup.item.baseAbv}% → {recipePopup.item.expectedAbv}% (예상량{' '}
+                  <View style={styles.popupGrid2}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.popupMiniSub}>담금/예상 도수</Text>
+                      <View style={styles.popupReadBoxCompact}>
+                        <Text style={styles.popupReadValCompact}>
+                          {recipePopup.item.baseAbv}% → {recipePopup.item.expectedAbv}%
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.popupMiniSub}>설탕 무게</Text>
+                      <View style={styles.popupReadBoxCompact}>
+                        <Text style={styles.popupReadValCompact}>
+                          {recipePopup.item.sugarKg ?? '0'} kg
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <Text style={styles.popupCompactLabel}>담근 날짜 / 건지는 날</Text>
+                  <View style={styles.popupReadBoxCompact}>
+                    <Text style={styles.popupReadValCompact}>
+                      {recipePopup.item.brewDate} → {recipePopup.item.harvestDate} (예상{' '}
                       {recipePopup.item.expectedVolume}L)
-                    </Text>
-                  </View>
-
-                  <Text style={styles.popupLabel}>설탕 무게</Text>
-                  <View style={styles.popupReadBox}>
-                    <Text style={styles.popupReadVal}>{recipePopup.item.sugarKg ?? '0'} kg</Text>
-                  </View>
-
-                  <Text style={styles.popupLabel}>담근 날짜 / 건지는 날</Text>
-                  <View style={styles.popupReadBox}>
-                    <Text style={styles.popupReadVal}>
-                      {recipePopup.item.brewDate} → {recipePopup.item.harvestDate}
                     </Text>
                   </View>
                 </View>
@@ -2483,18 +2657,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderBottomWidth: 1.5,
     borderBottomColor: '#2E5A36',
-    paddingBottom: 6,
+    paddingBottom: 4,
   },
   tableBodyRow: {
     flexDirection: 'row',
     borderBottomWidth: 1,
     borderBottomColor: '#EEF2EC',
-    paddingVertical: 7,
+    paddingVertical: 5,
   },
   tableRatioRow: {
     flexDirection: 'row',
     backgroundColor: '#F2F7F3',
-    paddingVertical: 7,
+    paddingVertical: 5,
     marginTop: 2,
   },
   tableCell: { flex: 1, fontSize: 11.5, color: '#222222', textAlign: 'center' },
@@ -2532,14 +2706,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 18,
+    padding: 12,
   },
   recipePopupCard: {
     width: '100%',
-    maxWidth: 360,
+    maxWidth: 384,
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 16,
+    borderRadius: 16,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#D6DFD2',
     elevation: 10,
@@ -2548,23 +2722,66 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingBottom: 10,
-    marginBottom: 8,
+    paddingBottom: 7,
+    marginBottom: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#E5E8E0',
   },
-  recipePopupTitle: { fontSize: 15.5, fontWeight: '800', color: '#243E2B' },
-  recipePopupCloseHint: { fontSize: 11.5, color: '#6B7280', fontWeight: '700' },
-  popupLabel: { fontSize: 13, fontWeight: '700', color: '#2C3E2D', marginTop: 10, marginBottom: 4 },
-  popupReadBox: {
+  recipePopupTitle: { fontSize: 14.5, fontWeight: '800', color: '#243E2B' },
+  recipePopupCloseHint: { fontSize: 11, color: '#6B7280', fontWeight: '700' },
+  popupCompactLabel: { fontSize: 12, fontWeight: '700', color: '#2C3E2D', marginTop: 6, marginBottom: 3 },
+  popupSegRow: { flexDirection: 'row', gap: 5 },
+  popupSegBtn: {
+    flex: 1,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    backgroundColor: '#FAFBF9',
+    alignItems: 'center',
+  },
+  popupSegText: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  popupStageBox: {
+    marginTop: 7,
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: '#F8FAF7',
+    borderWidth: 1,
+    borderColor: '#DFE7DA',
+  },
+  popupStageTitle: { fontSize: 12.5, fontWeight: '800', color: '#2E5A36', marginBottom: 4 },
+  popupGrid2: { flexDirection: 'row', gap: 6, marginTop: 4 },
+  popupMiniSub: { fontSize: 10.5, fontWeight: '600', color: '#4B5563', marginTop: 3, marginBottom: 2 },
+  popupReadBoxCompact: {
     borderWidth: 1,
     borderColor: '#D6DFD2',
-    borderRadius: 10,
-    backgroundColor: '#FAFBF9',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
   },
-  popupReadVal: { fontSize: 14.5, fontWeight: '700', color: '#222222' },
+  popupReadValCompact: { fontSize: 12.5, fontWeight: '700', color: '#222222' },
+  popupCheckRow: { flexDirection: 'row', gap: 6, marginTop: 7 },
+  popupCheckPill: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    backgroundColor: '#FAFBF9',
+    alignItems: 'center',
+  },
+  popupCheckText: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
+  popupRatioBox: {
+    marginTop: 7,
+    borderWidth: 1,
+    borderColor: '#D6DFD2',
+    borderRadius: 9,
+    padding: 6,
+    backgroundColor: '#FFFFFF',
+  },
+  popupRatioTitle: { fontSize: 11.5, fontWeight: '800', color: '#243E2B', marginBottom: 4 },
+  popupTableCell: { flex: 1, fontSize: 10, color: '#222222', textAlign: 'center' },
   recipePickerCard: {
     width: '100%',
     maxWidth: 390,
