@@ -110,7 +110,7 @@ type CalendarTarget =
   | { mode: 'trad_harvest' }
   | { mode: 'trad_deotsul'; index: number };
 
-type FloatingJournalModalState =
+type RecipePopupState =
   | { kind: 'trad'; item: TraditionalJournalEntry }
   | { kind: 'damgeum'; item: JournalEntry }
   | null;
@@ -541,11 +541,15 @@ export default function App() {
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
 
-  // 좌측 메뉴 & 멀티창(플로팅 카드)
+  // 좌측 메뉴 & 펼침 상태
   const [menuOpen, setMenuOpen] = useState(false);
-  const [floatingJournalModal, setFloatingJournalModal] = useState<FloatingJournalModalState>(null);
   const [damgeumSectionExpanded, setDamgeumSectionExpanded] = useState(false);
   const [tradSectionExpanded, setTradSectionExpanded] = useState(true);
+  const [expandedJournalIds, setExpandedJournalIds] = useState<Record<string, boolean>>({});
+  const [expandedTradIds, setExpandedTradIds] = useState<Record<string, boolean>>({});
+
+  // 저장된 레시피 폼 팝업 (상세 영역 클릭 시 토글)
+  const [recipePopup, setRecipePopup] = useState<RecipePopupState>(null);
 
   const [journals, setJournals] = useState<JournalEntry[]>([]);
   const [tradJournals, setTradJournals] = useState<TraditionalJournalEntry[]>([]);
@@ -626,7 +630,7 @@ export default function App() {
     setTradRecipeModalVisible(false);
     setFruitDropdownOpen(false);
     setMenuOpen(false);
-    setFloatingJournalModal(null);
+    setRecipePopup(null);
     setCalendarTarget(null);
     setMemoModalVisible(false);
     setSelectedFruit(null);
@@ -1054,7 +1058,7 @@ export default function App() {
           onPress={() => {
             Keyboard.dismiss();
             setCurrentDateNow(new Date());
-            setFloatingJournalModal(null);
+            setRecipePopup(null);
             setMenuOpen(true);
           }}
           activeOpacity={0.7}
@@ -1830,13 +1834,13 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 좌측 메뉴 */}
+      {/* 좌측 메뉴 (원래 펼침 구조 복구) */}
       <Modal
         visible={menuOpen}
         transparent
         animationType="fade"
         onRequestClose={() => {
-          setFloatingJournalModal(null);
+          setRecipePopup(null);
           setMenuOpen(false);
         }}
       >
@@ -1846,7 +1850,7 @@ export default function App() {
               <Text style={styles.drawerTitle}>메뉴</Text>
               <TouchableOpacity
                 onPress={() => {
-                  setFloatingJournalModal(null);
+                  setRecipePopup(null);
                   setMenuOpen(false);
                 }}
               >
@@ -1865,25 +1869,80 @@ export default function App() {
 
               {tradSectionExpanded &&
                 tradJournals.map((item) => {
-                  const isOpen =
-                    floatingJournalModal?.kind === 'trad' && floatingJournalModal.item.id === item.id;
+                  const isExpanded = !!expandedTradIds[item.id];
                   return (
                     <View key={item.id} style={styles.journalCard}>
                       <TouchableOpacity
                         style={styles.journalSummaryRow}
                         onPress={() =>
-                          setFloatingJournalModal((prev) =>
-                            prev?.kind === 'trad' && prev.item.id === item.id
-                              ? null
-                              : { kind: 'trad', item }
-                          )
+                          setExpandedTradIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                         }
                       >
                         <Text style={styles.journalSummaryText}>
                           {item.title} · {item.brewType}
                         </Text>
-                        <Text style={styles.plusMinusIcon}>{isOpen ? '−' : '+'}</Text>
+                        <Text style={styles.plusMinusIcon}>{isExpanded ? '−' : '+'}</Text>
                       </TouchableOpacity>
+
+                      {isExpanded && (
+                        <TouchableOpacity
+                          activeOpacity={0.92}
+                          style={styles.journalDetailBox}
+                          onPress={() =>
+                            setRecipePopup((prev) =>
+                              prev?.kind === 'trad' && prev.item.id === item.id
+                                ? null
+                                : { kind: 'trad', item }
+                            )
+                          }
+                        >
+                          <Text style={styles.journalDetailLine}>
+                            • 누룩: {item.nuruk} ({item.nurukG || 0}g)
+                          </Text>
+                          <Text style={styles.journalDetailLine}>
+                            • 밑술: {item.baseRiceType} {item.baseRiceKg}kg / 물 {item.baseWaterL}L
+                            ({item.baseDate})
+                          </Text>
+                          <Text style={styles.journalDetailLine}>
+                            • 덧술 횟수: {item.deotsuls.length}회
+                          </Text>
+                          <Text style={styles.journalDetailLine}>
+                            • 채주: {item.harvestDate || '비어 있음'}
+                          </Text>
+                          <Text style={styles.journalDetailLine}>
+                            • 체크: 밑술거름 {item.filterBase ? '✓' : '✕'} / 법제{' '}
+                            {item.beopje ? '✓' : '✕'}
+                          </Text>
+                          {item.memo ? (
+                            <View style={styles.memoSavedBox}>
+                              <Text style={styles.memoSavedLabel}>특이사항 메모</Text>
+                              <Text style={styles.memoSavedText}>{item.memo}</Text>
+                            </View>
+                          ) : null}
+                          <View style={styles.journalActionRow}>
+                            <TouchableOpacity
+                              style={styles.memoIconBtn}
+                              onPress={() => {
+                                setEditingKind('trad');
+                                setEditingJournalId(item.id);
+                                setEditingLiquorLabel(item.title);
+                                setMemoDraft(item.memo || '');
+                                setMemoModalVisible(true);
+                              }}
+                            >
+                              <Text style={styles.memoIconBtnText}>
+                                📝 {item.memo ? '메모 수정' : '메모'}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.deleteBtn}
+                              onPress={() => handleDeleteTradJournal(item)}
+                            >
+                              <Text style={styles.deleteBtnText}>기록 삭제</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </TouchableOpacity>
+                      )}
                     </View>
                   );
                 })}
@@ -1900,26 +1959,114 @@ export default function App() {
 
               {damgeumSectionExpanded &&
                 journals.map((item) => {
-                  const isOpen =
-                    floatingJournalModal?.kind === 'damgeum' &&
-                    floatingJournalModal.item.id === item.id;
+                  const isExpanded = !!expandedJournalIds[item.id];
+                  const sugarVal = item.sugarKg ?? '0';
+                  const isItemAlarmOn = item.alarmEnabled ?? Boolean(item.notificationId);
                   return (
                     <View key={item.id} style={styles.journalCard}>
                       <TouchableOpacity
                         style={styles.journalSummaryRow}
                         onPress={() =>
-                          setFloatingJournalModal((prev) =>
-                            prev?.kind === 'damgeum' && prev.item.id === item.id
-                              ? null
-                              : { kind: 'damgeum', item }
-                          )
+                          setExpandedJournalIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                         }
                       >
                         <Text style={styles.journalSummaryText}>
                           {item.liquorName} - {item.brewDate}
                         </Text>
-                        <Text style={styles.plusMinusIcon}>{isOpen ? '−' : '+'}</Text>
+                        <Text style={styles.plusMinusIcon}>{isExpanded ? '−' : '+'}</Text>
                       </TouchableOpacity>
+
+                      {isExpanded && (
+                        <TouchableOpacity
+                          activeOpacity={0.92}
+                          style={styles.journalDetailBox}
+                          onPress={() =>
+                            setRecipePopup((prev) =>
+                              prev?.kind === 'damgeum' && prev.item.id === item.id
+                                ? null
+                                : { kind: 'damgeum', item }
+                            )
+                          }
+                        >
+                          <Text style={styles.journalDetailLine}>• 담근 날짜: {item.brewDate}</Text>
+                          <Text style={styles.journalDetailLine}>• 담금 도수: {item.baseAbv}%</Text>
+                          <Text style={styles.journalDetailLine}>
+                            • 예상 도수: {item.expectedAbv}%
+                          </Text>
+
+                          <View style={styles.harvestLineRow}>
+                            <Text style={styles.journalDetailLine}>
+                              • 과일 건지는 날: {item.harvestDate}
+                            </Text>
+                            <TouchableOpacity
+                              style={styles.inlineCalendarBtn}
+                              onPress={() =>
+                                openCalendarForTarget(
+                                  {
+                                    mode: 'harvest',
+                                    journalId: item.id,
+                                    liquorName: item.liquorName,
+                                  },
+                                  item.harvestDate
+                                )
+                              }
+                            >
+                              <Text style={styles.inlineCalendarIcon}>📅</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.bellToggleBtn}
+                              onPress={() => handleToggleItemAlarm(item)}
+                            >
+                              <Text
+                                style={[
+                                  styles.bellIcon,
+                                  isItemAlarmOn ? styles.bellActive : styles.bellInactive,
+                                ]}
+                              >
+                                🔔
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+
+                          <Text style={styles.elapsedDaysLine}>
+                            • {getElapsedDaysLabel(item.brewDate, currentDateNow)}
+                          </Text>
+                          <Text style={styles.journalDetailSub}>
+                            (과일 {item.fruitKg}kg / 술 {item.liquorL}L / 설탕 {sugarVal}kg / 예상량{' '}
+                            {item.expectedVolume}L)
+                          </Text>
+
+                          {item.memo ? (
+                            <View style={styles.memoSavedBox}>
+                              <Text style={styles.memoSavedLabel}>특이사항 메모</Text>
+                              <Text style={styles.memoSavedText}>{item.memo}</Text>
+                            </View>
+                          ) : null}
+
+                          <View style={styles.journalActionRow}>
+                            <TouchableOpacity
+                              style={styles.memoIconBtn}
+                              onPress={() => {
+                                setEditingKind('damgeum');
+                                setEditingJournalId(item.id);
+                                setEditingLiquorLabel(`${item.liquorName} (${item.brewDate})`);
+                                setMemoDraft(item.memo || '');
+                                setMemoModalVisible(true);
+                              }}
+                            >
+                              <Text style={styles.memoIconBtnText}>
+                                📝 {item.memo ? '메모 수정' : '메모'}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.deleteBtn}
+                              onPress={() => handleDeleteJournal(item)}
+                            >
+                              <Text style={styles.deleteBtnText}>기록 삭제</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </TouchableOpacity>
+                      )}
                     </View>
                   );
                 })}
@@ -1928,191 +2075,175 @@ export default function App() {
           <TouchableOpacity
             style={styles.drawerBackdrop}
             onPress={() => {
-              setFloatingJournalModal(null);
+              setRecipePopup(null);
               setMenuOpen(false);
             }}
           />
         </View>
       </Modal>
 
-      {/* 멀티창(플로팅 카드): 다시 누르면 사라짐 */}
+      {/* 저장한 레시피 폼 팝업 (다시 누르면 닫힘) */}
       <Modal
-        visible={!!floatingJournalModal}
+        visible={!!recipePopup}
         transparent
         animationType="fade"
-        onRequestClose={() => setFloatingJournalModal(null)}
+        onRequestClose={() => setRecipePopup(null)}
       >
         <TouchableOpacity
           activeOpacity={1}
           style={styles.modalCenterOverlay}
-          onPress={() => setFloatingJournalModal(null)}
+          onPress={() => setRecipePopup(null)}
         >
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.floatingCard}
-            onPress={() => setFloatingJournalModal(null)}
-          >
-            {floatingJournalModal?.kind === 'trad' ? (
-              <>
-                <View style={styles.floatingHeader}>
-                  <Text style={styles.floatingTitle}>
-                    {floatingJournalModal.item.title} · {floatingJournalModal.item.brewType}
-                  </Text>
-                  <Text style={styles.floatingHint}>다시 눌러 닫기</Text>
-                </View>
-                <Text style={styles.journalDetailLine}>
-                  • 누룩: {floatingJournalModal.item.nuruk} ({floatingJournalModal.item.nurukG || 0}g)
-                </Text>
-                <Text style={styles.journalDetailLine}>
-                  • 밑술: {floatingJournalModal.item.baseRiceType}{' '}
-                  {floatingJournalModal.item.baseRiceKg}kg / 물{' '}
-                  {floatingJournalModal.item.baseWaterL}L ({floatingJournalModal.item.baseDate})
-                </Text>
-                <Text style={styles.journalDetailLine}>
-                  • 덧술 횟수: {floatingJournalModal.item.deotsuls.length}회
-                </Text>
-                <Text style={styles.journalDetailLine}>
-                  • 채주: {floatingJournalModal.item.harvestDate || '비어 있음'}
-                </Text>
-                <Text style={styles.journalDetailLine}>
-                  • 체크: 밑술거름 {floatingJournalModal.item.filterBase ? '✓' : '✕'} / 법제{' '}
-                  {floatingJournalModal.item.beopje ? '✓' : '✕'}
-                </Text>
-                {floatingJournalModal.item.memo ? (
-                  <View style={styles.memoSavedBox}>
-                    <Text style={styles.memoSavedLabel}>특이사항 메모</Text>
-                    <Text style={styles.memoSavedText}>{floatingJournalModal.item.memo}</Text>
+          <View style={styles.recipePopupCard}>
+            <TouchableOpacity
+              style={styles.recipePopupHeader}
+              onPress={() => setRecipePopup(null)}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.recipePopupTitle}>
+                {recipePopup?.kind === 'trad'
+                  ? `${recipePopup.item.title} · 저장된 레시피`
+                  : recipePopup?.kind === 'damgeum'
+                  ? `${recipePopup.item.liquorName} · 저장된 레시피`
+                  : ''}
+              </Text>
+              <Text style={styles.recipePopupCloseHint}>다시 눌러 닫기 ✕</Text>
+            </TouchableOpacity>
+
+            <ScrollView style={{ maxHeight: SCREEN_HEIGHT * 0.68 }}>
+              {recipePopup?.kind === 'trad' ? (
+                <View>
+                  <Text style={styles.popupLabel}>종류</Text>
+                  <View style={styles.segmentRow}>
+                    {(['단양주', '이양주', '삼양주'] as BrewStageType[]).map((t) => (
+                      <View
+                        key={t}
+                        style={[
+                          styles.segmentBtn,
+                          recipePopup.item.brewType === t && styles.segmentBtnActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentBtnText,
+                            recipePopup.item.brewType === t && styles.segmentBtnTextActive,
+                          ]}
+                        >
+                          {t}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
-                ) : null}
-                <View style={styles.journalActionRow}>
-                  <TouchableOpacity
-                    style={styles.memoIconBtn}
-                    onPress={() => {
-                      const target = floatingJournalModal.item;
-                      setFloatingJournalModal(null);
-                      setEditingKind('trad');
-                      setEditingJournalId(target.id);
-                      setEditingLiquorLabel(target.title);
-                      setMemoDraft(target.memo || '');
-                      setMemoModalVisible(true);
-                    }}
-                  >
-                    <Text style={styles.memoIconBtnText}>
-                      📝 {floatingJournalModal.item.memo ? '메모 수정' : '메모'}
+
+                  <View style={styles.stageBox}>
+                    <Text style={styles.stageTitle}>밑술</Text>
+                    <View style={styles.segmentRow}>
+                      {(['맵쌀', '찹쌀'] as RiceType[]).map((rt) => (
+                        <View
+                          key={rt}
+                          style={[
+                            styles.segmentBtn,
+                            recipePopup.item.baseRiceType === rt && styles.segmentBtnActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.segmentBtnText,
+                              recipePopup.item.baseRiceType === rt && styles.segmentBtnTextActive,
+                            ]}
+                          >
+                            {rt}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    <Text style={styles.subLabel}>쌀양 (kg)</Text>
+                    <View style={styles.popupReadBox}>
+                      <Text style={styles.popupReadVal}>{recipePopup.item.baseRiceKg} kg</Text>
+                    </View>
+
+                    <Text style={styles.subLabel}>물양 (L)</Text>
+                    <View style={styles.popupReadBox}>
+                      <Text style={styles.popupReadVal}>{recipePopup.item.baseWaterL} L</Text>
+                    </View>
+
+                    <Text style={styles.subLabel}>누룩 종류</Text>
+                    <View style={styles.popupReadBox}>
+                      <Text style={styles.popupReadVal}>{recipePopup.item.nuruk}</Text>
+                    </View>
+
+                    <Text style={styles.subLabel}>누룩양 (g)</Text>
+                    <View style={styles.popupReadBox}>
+                      <Text style={styles.popupReadVal}>{recipePopup.item.nurukG || 0} g</Text>
+                    </View>
+
+                    <Text style={styles.subLabel}>밑술 날짜</Text>
+                    <View style={styles.popupReadBox}>
+                      <Text style={styles.popupReadVal}>{recipePopup.item.baseDate}</Text>
+                    </View>
+                  </View>
+
+                  {recipePopup.item.deotsuls.map((d, i) => (
+                    <View key={`p-d-${i}`} style={styles.stageBox}>
+                      <Text style={styles.stageTitle}>덧술 {i + 1}</Text>
+                      <Text style={styles.journalDetailLine}>
+                        • {d.riceType} {d.riceKg || 0}kg / 물 {d.waterL || 0}L ({d.date})
+                      </Text>
+                    </View>
+                  ))}
+
+                  <Text style={styles.popupLabel}>채주 날짜</Text>
+                  <View style={styles.popupReadBox}>
+                    <Text style={styles.popupReadVal}>
+                      {recipePopup.item.harvestDate || '비어 있음'}
                     </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.deleteBtn}
-                    onPress={() => {
-                      const target = floatingJournalModal.item;
-                      setFloatingJournalModal(null);
-                      handleDeleteTradJournal(target);
-                    }}
-                  >
-                    <Text style={styles.deleteBtnText}>기록 삭제</Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            ) : floatingJournalModal?.kind === 'damgeum' ? (
-              <>
-                <View style={styles.floatingHeader}>
-                  <Text style={styles.floatingTitle}>
-                    {floatingJournalModal.item.liquorName} - {floatingJournalModal.item.brewDate}
-                  </Text>
-                  <Text style={styles.floatingHint}>다시 눌러 닫기</Text>
-                </View>
-                <Text style={styles.journalDetailLine}>
-                  • 담근 날짜: {floatingJournalModal.item.brewDate}
-                </Text>
-                <Text style={styles.journalDetailLine}>
-                  • 담금 도수: {floatingJournalModal.item.baseAbv}%
-                </Text>
-                <Text style={styles.journalDetailLine}>
-                  • 예상 도수: {floatingJournalModal.item.expectedAbv}%
-                </Text>
-                <View style={styles.harvestLineRow}>
+                  </View>
+
                   <Text style={styles.journalDetailLine}>
-                    • 과일 건지는 날: {floatingJournalModal.item.harvestDate}
+                    • 체크: 밑술거름 {recipePopup.item.filterBase ? '✓' : '✕'} / 법제{' '}
+                    {recipePopup.item.beopje ? '✓' : '✕'}
                   </Text>
-                  <TouchableOpacity
-                    style={styles.inlineCalendarBtn}
-                    onPress={() => {
-                      const target = floatingJournalModal.item;
-                      setFloatingJournalModal(null);
-                      openCalendarForTarget(
-                        { mode: 'harvest', journalId: target.id, liquorName: target.liquorName },
-                        target.harvestDate
-                      );
-                    }}
-                  >
-                    <Text style={styles.inlineCalendarIcon}>📅</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.bellToggleBtn}
-                    onPress={async () => {
-                      const target = floatingJournalModal.item;
-                      await handleToggleItemAlarm(target);
-                      setFloatingJournalModal(null);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.bellIcon,
-                        (floatingJournalModal.item.alarmEnabled ??
-                          Boolean(floatingJournalModal.item.notificationId))
-                          ? styles.bellActive
-                          : styles.bellInactive,
-                      ]}
-                    >
-                      🔔
-                    </Text>
-                  </TouchableOpacity>
                 </View>
-                <Text style={styles.elapsedDaysLine}>
-                  • {getElapsedDaysLabel(floatingJournalModal.item.brewDate, currentDateNow)}
-                </Text>
-                <Text style={styles.journalDetailSub}>
-                  (과일 {floatingJournalModal.item.fruitKg}kg / 술 {floatingJournalModal.item.liquorL}L
-                  / 설탕 {floatingJournalModal.item.sugarKg ?? '0'}kg / 예상량{' '}
-                  {floatingJournalModal.item.expectedVolume}L)
-                </Text>
-                {floatingJournalModal.item.memo ? (
-                  <View style={styles.memoSavedBox}>
-                    <Text style={styles.memoSavedLabel}>특이사항 메모</Text>
-                    <Text style={styles.memoSavedText}>{floatingJournalModal.item.memo}</Text>
+              ) : recipePopup?.kind === 'damgeum' ? (
+                <View>
+                  <Text style={styles.popupLabel}>과일 종류</Text>
+                  <View style={styles.popupReadBox}>
+                    <Text style={styles.popupReadVal}>
+                      {recipePopup.item.fruitName} ({recipePopup.item.liquorName})
+                    </Text>
                   </View>
-                ) : null}
-                <View style={styles.journalActionRow}>
-                  <TouchableOpacity
-                    style={styles.memoIconBtn}
-                    onPress={() => {
-                      const target = floatingJournalModal.item;
-                      setFloatingJournalModal(null);
-                      setEditingKind('damgeum');
-                      setEditingJournalId(target.id);
-                      setEditingLiquorLabel(`${target.liquorName} (${target.brewDate})`);
-                      setMemoDraft(target.memo || '');
-                      setMemoModalVisible(true);
-                    }}
-                  >
-                    <Text style={styles.memoIconBtnText}>
-                      📝 {floatingJournalModal.item.memo ? '메모 수정' : '메모'}
+
+                  <Text style={styles.popupLabel}>과일 무게 / 담금주 용량</Text>
+                  <View style={styles.popupReadBox}>
+                    <Text style={styles.popupReadVal}>
+                      과일 {recipePopup.item.fruitKg}kg / 술 {recipePopup.item.liquorL}L
                     </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.deleteBtn}
-                    onPress={() => {
-                      const target = floatingJournalModal.item;
-                      setFloatingJournalModal(null);
-                      handleDeleteJournal(target);
-                    }}
-                  >
-                    <Text style={styles.deleteBtnText}>기록 삭제</Text>
-                  </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.popupLabel}>담금 도수 / 예상 도수</Text>
+                  <View style={styles.popupReadBox}>
+                    <Text style={styles.popupReadVal}>
+                      {recipePopup.item.baseAbv}% → {recipePopup.item.expectedAbv}% (예상량{' '}
+                      {recipePopup.item.expectedVolume}L)
+                    </Text>
+                  </View>
+
+                  <Text style={styles.popupLabel}>설탕 무게</Text>
+                  <View style={styles.popupReadBox}>
+                    <Text style={styles.popupReadVal}>{recipePopup.item.sugarKg ?? '0'} kg</Text>
+                  </View>
+
+                  <Text style={styles.popupLabel}>담근 날짜 / 건지는 날</Text>
+                  <View style={styles.popupReadBox}>
+                    <Text style={styles.popupReadVal}>
+                      {recipePopup.item.brewDate} → {recipePopup.item.harvestDate}
+                    </Text>
+                  </View>
                 </View>
-              </>
-            ) : null}
-          </TouchableOpacity>
+              ) : null}
+            </ScrollView>
+          </View>
         </TouchableOpacity>
       </Modal>
     </SafeAreaView>
@@ -2401,29 +2532,39 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 18,
   },
-  floatingCard: {
+  recipePopupCard: {
     width: '100%',
-    maxWidth: 340,
+    maxWidth: 360,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 16,
     borderWidth: 1,
     borderColor: '#D6DFD2',
-    elevation: 8,
+    elevation: 10,
   },
-  floatingHeader: {
+  recipePopupHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingBottom: 8,
+    paddingBottom: 10,
     marginBottom: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#E6ECE2',
+    borderBottomColor: '#E5E8E0',
   },
-  floatingTitle: { fontSize: 15, fontWeight: '800', color: '#243E2B' },
-  floatingHint: { fontSize: 11, color: '#6B7280', fontWeight: '600' },
+  recipePopupTitle: { fontSize: 15.5, fontWeight: '800', color: '#243E2B' },
+  recipePopupCloseHint: { fontSize: 11.5, color: '#6B7280', fontWeight: '700' },
+  popupLabel: { fontSize: 13, fontWeight: '700', color: '#2C3E2D', marginTop: 10, marginBottom: 4 },
+  popupReadBox: {
+    borderWidth: 1,
+    borderColor: '#D6DFD2',
+    borderRadius: 10,
+    backgroundColor: '#FAFBF9',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  popupReadVal: { fontSize: 14.5, fontWeight: '700', color: '#222222' },
   recipePickerCard: {
     width: '100%',
     maxWidth: 390,
@@ -2621,6 +2762,13 @@ const styles = StyleSheet.create({
   },
   journalSummaryText: { fontSize: 13.5, fontWeight: '700', color: '#222222' },
   plusMinusIcon: { fontSize: 17, fontWeight: '800', color: '#2E5A36' },
+  journalDetailBox: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E6ECE2',
+    backgroundColor: '#FFFFFF',
+  },
   journalDetailLine: { fontSize: 12.5, color: '#333333', marginBottom: 3 },
   harvestLineRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
   inlineCalendarBtn: { marginBottom: 3, paddingHorizontal: 3 },
