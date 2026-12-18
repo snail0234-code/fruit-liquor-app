@@ -76,13 +76,16 @@ interface JournalEntry {
 
 type RiceType = '맵쌀' | '찹쌀';
 type BrewStageType = '단양주' | '이양주' | '삼양주';
+type ProcessMethodType = '죽' | '범벅' | '백설기' | '구멍떡' | '고두밥';
+
+const PROCESS_METHODS: ProcessMethodType[] = ['죽', '범벅', '백설기', '구멍떡', '고두밥'];
 
 interface DeotsulInput {
   riceType: RiceType;
   riceKg: string;
   waterL: string;
   date: string;
-  processMethod: string;
+  processMethod: ProcessMethodType;
 }
 
 interface TraditionalJournalEntry {
@@ -92,6 +95,7 @@ interface TraditionalJournalEntry {
   nuruk: string;
   nurukG: string;
   baseRiceType: RiceType;
+  baseProcessMethod: ProcessMethodType;
   baseRiceKg: string;
   baseWaterL: string;
   baseDate: string;
@@ -482,12 +486,14 @@ const buildTradRatioTable = (entry: {
   nurukG: string;
   baseDate: string;
   baseRiceType: RiceType;
+  baseProcessMethod?: ProcessMethodType;
   deotsuls: DeotsulInput[];
 }) => {
   const baseRiceG = (parseFloat(entry.baseRiceKg) || 0) * 1000;
   const baseWaterG = (parseFloat(entry.baseWaterL) || 0) * 1000;
   const parsedNurukG = parseFloat(entry.nurukG);
-  const baseNurukVal = !isNaN(parsedNurukG) && parsedNurukG > 0 ? parsedNurukG : baseRiceG * 0.4;
+  const baseNurukVal = !isNaN(parsedNurukG) && parsedNurukG > 0 ? parsedNurukG : 0;
+  const baseMethod = entry.baseProcessMethod || '죽';
 
   const rows: Array<{
     step: string;
@@ -501,7 +507,7 @@ const buildTradRatioTable = (entry: {
       grainG: Math.round(baseRiceG),
       waterG: Math.round(baseWaterG),
       nurukG: Math.round(baseNurukVal),
-      method: `죽 (${entry.baseRiceType})`,
+      method: `${baseMethod} (${entry.baseRiceType})`,
     },
   ];
 
@@ -575,6 +581,7 @@ export default function App() {
   const [tradNuruk, setTradNuruk] = useState('');
   const [tradNurukG, setTradNurukG] = useState('');
   const [baseRiceType, setBaseRiceType] = useState<RiceType>('맵쌀');
+  const [baseProcessMethod, setBaseProcessMethod] = useState<ProcessMethodType>('죽');
   const [baseRiceKg, setBaseRiceKg] = useState('');
   const [baseWaterL, setBaseWaterL] = useState('');
   const [baseDate, setBaseDate] = useState(() => getTodayString());
@@ -637,9 +644,10 @@ export default function App() {
         nurukG: tradNurukG,
         baseDate,
         baseRiceType,
+        baseProcessMethod,
         deotsuls: activeDeotsuls,
       }),
-    [baseRiceKg, baseWaterL, tradNurukG, baseDate, baseRiceType, activeDeotsuls]
+    [baseRiceKg, baseWaterL, tradNurukG, baseDate, baseRiceType, baseProcessMethod, activeDeotsuls]
   );
 
   const resetToTopCalculator = () => {
@@ -743,7 +751,12 @@ export default function App() {
         if (tradSaved) {
           const parsedTrad: TraditionalJournalEntry[] = JSON.parse(tradSaved);
           if (Array.isArray(parsedTrad)) {
-            setTradJournals(parsedTrad);
+            setTradJournals(
+              parsedTrad.map((item) => ({
+                ...item,
+                baseProcessMethod: item.baseProcessMethod || '죽',
+              }))
+            );
           }
         }
       } catch (e) {
@@ -981,18 +994,16 @@ export default function App() {
   const handleSaveTraditionalJournal = async () => {
     Keyboard.dismiss();
     const nextNum = tradJournals.length + 1;
-    const computedNurukG =
-      tradNurukG.trim() && parseFloat(tradNurukG) > 0
-        ? tradNurukG.trim()
-        : String(ratioTableData.totalNurukG);
+    const savedNurukG = tradNurukG.trim() || '0';
 
     const newEntry: TraditionalJournalEntry = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       title: `전통주#${nextNum}`,
       brewType: tradBrewType,
       nuruk: tradNuruk.trim() || '미입력',
-      nurukG: computedNurukG,
+      nurukG: savedNurukG,
       baseRiceType,
+      baseProcessMethod,
       baseRiceKg: baseRiceKg || '0',
       baseWaterL: baseWaterL || '0',
       baseDate,
@@ -1400,9 +1411,25 @@ export default function App() {
                   keyboardType="decimal-pad"
                   value={tradNurukG}
                   onChangeText={setTradNurukG}
-                  placeholder={`자동 추천 ${ratioTableData.totalNurukG}g`}
                 />
                 <Text style={styles.unitText}>g</Text>
+              </View>
+
+              <View style={styles.processMethodWrap}>
+                {PROCESS_METHODS.map((method) => {
+                  const active = baseProcessMethod === method;
+                  return (
+                    <TouchableOpacity
+                      key={method}
+                      style={[styles.processChipBtn, active && styles.checkBoxBtnActive]}
+                      onPress={() => setBaseProcessMethod(method)}
+                    >
+                      <Text style={[styles.processChipText, active && styles.checkBoxTextActive]}>
+                        {active ? `☑ ${method}` : `☐ ${method}`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
 
               <Text style={styles.subLabel}>밑술 날짜</Text>
@@ -1931,8 +1958,8 @@ export default function App() {
                             • 누룩: {item.nuruk} ({ratio.totalNurukG}g)
                           </Text>
                           <Text style={styles.journalDetailLine}>
-                            • 밑술: {item.baseRiceType} {item.baseRiceKg}kg / 물 {item.baseWaterL}L
-                            ({item.baseDate})
+                            • 밑술: {item.baseProcessMethod || '죽'} · {item.baseRiceType}{' '}
+                            {item.baseRiceKg}kg / 물 {item.baseWaterL}L ({item.baseDate})
                           </Text>
                           <Text style={styles.journalDetailLine}>
                             • 덧술 횟수: {item.deotsuls.length}회
@@ -2113,7 +2140,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 저장한 레시피 폼 팝업 (전체 내용·덧술·채주·체크·비율표 표시, 다시 누르면 닫힘) */}
+      {/* 저장한 레시피 폼 팝업 */}
       <Modal
         visible={!!recipePopup}
         transparent
@@ -2225,6 +2252,27 @@ export default function App() {
                           </Text>
                         </View>
                       </View>
+                    </View>
+
+                    <View style={styles.processMethodWrap}>
+                      {PROCESS_METHODS.map((method) => {
+                        const active = (recipePopup.item.baseProcessMethod || '죽') === method;
+                        return (
+                          <View
+                            key={method}
+                            style={[styles.popupProcessChip, active && styles.checkBoxBtnActive]}
+                          >
+                            <Text
+                              style={[
+                                styles.popupProcessText,
+                                active && styles.checkBoxTextActive,
+                              ]}
+                            >
+                              {active ? `☑ ${method}` : `☐ ${method}`}
+                            </Text>
+                          </View>
+                        );
+                      })}
                     </View>
 
                     <Text style={styles.popupMiniSub}>밑술 날짜</Text>
@@ -2548,6 +2596,25 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#222222',
   },
+  processMethodWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 10,
+  },
+  processChipBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    backgroundColor: '#FAFBF9',
+  },
+  processChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#4B5563',
+  },
   dropdownButton: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2761,6 +2828,15 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   popupReadValCompact: { fontSize: 12.5, fontWeight: '700', color: '#222222' },
+  popupProcessChip: {
+    paddingVertical: 5,
+    paddingHorizontal: 7,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    backgroundColor: '#FAFBF9',
+  },
+  popupProcessText: { fontSize: 11, fontWeight: '700', color: '#4B5563' },
   popupCheckRow: { flexDirection: 'row', gap: 6, marginTop: 7 },
   popupCheckPill: {
     flex: 1,
