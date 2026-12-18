@@ -79,6 +79,7 @@ type BrewStageType = '단양주' | '이양주' | '삼양주';
 type ProcessMethodType = '죽' | '범벅' | '백설기' | '구멍떡' | '고두밥';
 
 const PROCESS_METHODS: ProcessMethodType[] = ['죽', '범벅', '백설기', '구멍떡', '고두밥'];
+const VESSEL_SIZES_L = [5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100];
 
 interface DeotsulInput {
   riceType: RiceType;
@@ -104,6 +105,7 @@ interface TraditionalJournalEntry {
   deotsuls: DeotsulInput[];
   filterBase: boolean;
   beopje: boolean;
+  vesselCapacityL?: number;
   memo?: string;
 }
 
@@ -548,6 +550,62 @@ const buildTradRatioTable = (entry: {
   return { rows, totalGrainG, totalWaterG, totalNurukG, waterRatio, nurukRatio };
 };
 
+const computeVesselInfo = (
+  entry: {
+    baseRiceKg: string;
+    baseWaterL: string;
+    nurukG: string;
+    deotsuls: DeotsulInput[];
+    vesselCapacityL?: number;
+  },
+  overrideCapacityL?: number
+) => {
+  const baseRiceL = (parseFloat(entry.baseRiceKg) || 0) * 1.25;
+  const baseWaterL = parseFloat(entry.baseWaterL) || 0;
+  const nurukL = (parseFloat(entry.nurukG) || 0) * 0.0014;
+  const deotsulL = (entry.deotsuls || []).reduce((acc, d) => {
+    const rL = (parseFloat(d.riceKg) || 0) * 1.25;
+    const wL = parseFloat(d.waterL) || 0;
+    return acc + rL + wL;
+  }, 0);
+
+  const cumulativeVolumeL = Number((baseRiceL + baseWaterL + nurukL + deotsulL).toFixed(2));
+  const selectedCapacityL = overrideCapacityL ?? entry.vesselCapacityL ?? 20;
+
+  const fillRatioPct =
+    selectedCapacityL > 0 ? (cumulativeVolumeL / selectedCapacityL) * 100 : 0;
+  const headroomPct = Number((100 - fillRatioPct).toFixed(1));
+  const headroomL = Number((selectedCapacityL - cumulativeVolumeL).toFixed(2));
+
+  const nextVesselL =
+    VESSEL_SIZES_L.find((size) => size > selectedCapacityL && (cumulativeVolumeL / size) <= 0.8) ??
+    VESSEL_SIZES_L.find((size) => size > selectedCapacityL) ??
+    Math.ceil(cumulativeVolumeL / 0.8);
+
+  const isOver80 = fillRatioPct >= 80 && fillRatioPct <= 100;
+  const isOver100 = fillRatioPct > 100;
+
+  let warningText = '여유 공간 충분';
+  if (isOver100) {
+    warningText = `누적 투입 부피가 용기 용량을 초과합니다 · ${nextVesselL}L 권장`;
+  } else if (isOver80) {
+    warningText = `여유 공간 20% 이하 주의 · ${nextVesselL}L 용기 권장`;
+  }
+
+  return {
+    cumulativeVolumeL,
+    selectedCapacityL,
+    fillRatioPct: Number(fillRatioPct.toFixed(1)),
+    headroomPct,
+    headroomL,
+    nextVesselL,
+    isOver80,
+    isOver100,
+    warningText,
+    barWidthPct: Math.min(100, Math.max(0, fillRatioPct)),
+  };
+};
+
 async function registerForNotificationsAsync() {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('harvest-reminder', {
@@ -603,6 +661,7 @@ export default function App() {
   const [deotsul2, setDeotsul2] = useState<DeotsulInput>(() => makeDefaultDeotsul(1));
   const [filterBase, setFilterBase] = useState(false);
   const [beopje, setBeopje] = useState(false);
+  const [vesselCapacityL, setVesselCapacityL] = useState<number>(20);
 
   const [currentDateNow, setCurrentDateNow] = useState<Date>(() => new Date());
 
@@ -639,12 +698,13 @@ export default function App() {
     return [deotsul1, deotsul2];
   }, [tradBrewType, deotsul1, deotsul2]);
 
+  const isAged = Boolean(harvestDate && harvestDate.trim());
   const fermentationStatus = useMemo(() => {
-    if (harvestDate) {
+    if (isAged) {
       return { label: '숙성중', dPlus: getDPlusLabel(harvestDate, currentDateNow) };
     }
     return { label: '양조중', dPlus: getDPlusLabel(baseDate, currentDateNow) };
-  }, [harvestDate, baseDate, currentDateNow]);
+  }, [isAged, harvestDate, baseDate, currentDateNow]);
 
   const ratioTableData = useMemo(
     () =>
@@ -658,6 +718,21 @@ export default function App() {
         deotsuls: activeDeotsuls,
       }),
     [baseRiceKg, baseWaterL, tradNurukG, baseDate, baseRiceType, baseProcessMethod, activeDeotsuls]
+  );
+
+  const vesselInfo = useMemo(
+    () =>
+      computeVesselInfo(
+        {
+          baseRiceKg,
+          baseWaterL,
+          nurukG: tradNurukG,
+          deotsuls: activeDeotsuls,
+          vesselCapacityL,
+        },
+        vesselCapacityL
+      ),
+    [baseRiceKg, baseWaterL, tradNurukG, activeDeotsuls, vesselCapacityL]
   );
 
   const resetToTopCalculator = () => {
@@ -772,6 +847,7 @@ export default function App() {
                 title: item.title || `#${idx + 1}`,
                 liquorName: item.liquorName ?? '',
                 baseProcessMethod: item.baseProcessMethod || '죽',
+                vesselCapacityL: item.vesselCapacityL ?? 20,
               }))
             );
           }
@@ -811,6 +887,7 @@ export default function App() {
       ...item,
       liquorName: item.liquorName ?? '',
       baseProcessMethod: item.baseProcessMethod || '죽',
+      vesselCapacityL: item.vesselCapacityL ?? 20,
       deotsuls: normalizedDeotsuls,
     });
     setRecipePopup({ kind: 'trad', item });
@@ -856,6 +933,7 @@ export default function App() {
       nurukG: (editingTradDraft.nurukG || '').trim() || '0',
       baseRiceKg: (editingTradDraft.baseRiceKg || '').trim() || '0',
       baseWaterL: (editingTradDraft.baseWaterL || '').trim() || '0',
+      vesselCapacityL: editingTradDraft.vesselCapacityL ?? 20,
       deotsuls: (editingTradDraft.deotsuls || []).slice(0, neededCount).map((d) => ({
         ...d,
         riceKg: (d.riceKg || '').trim() || '0',
@@ -1165,6 +1243,7 @@ export default function App() {
       deotsuls: activeDeotsuls.map((d) => ({ ...d })),
       filterBase,
       beopje,
+      vesselCapacityL,
       memo: '',
     };
 
@@ -1248,6 +1327,20 @@ export default function App() {
       ...source,
       deotsuls: (source.deotsuls || []).slice(0, activeCount),
     });
+  }, [recipePopup, editingTradDraft]);
+
+  const popupVesselInfo = useMemo(() => {
+    if (recipePopup?.kind !== 'trad') return null;
+    const source = editingTradDraft ?? recipePopup.item;
+    const activeCount =
+      source.brewType === '단양주' ? 0 : source.brewType === '이양주' ? 1 : 2;
+    return computeVesselInfo(
+      {
+        ...source,
+        deotsuls: (source.deotsuls || []).slice(0, activeCount),
+      },
+      source.vesselCapacityL ?? 20
+    );
   }, [recipePopup, editingTradDraft]);
 
   const calendarCaptionText = useMemo(() => {
@@ -1491,7 +1584,14 @@ export default function App() {
           <View style={styles.tradStatusCard}>
             <View style={styles.tradStatusRow}>
               <View style={styles.statusChip}>
-                <Text style={styles.statusChipText}>● {fermentationStatus.label}</Text>
+                <Text
+                  style={[
+                    styles.statusChipText,
+                    isAged ? styles.agedText : styles.brewingText,
+                  ]}
+                >
+                  {isAged ? '● 숙성중' : '○ 양조중'}
+                </Text>
               </View>
               <Text style={styles.tradBadge}>{tradBrewType}</Text>
             </View>
@@ -1785,6 +1885,71 @@ export default function App() {
               </View>
             </View>
 
+            {/* 용기 용량 및 여유공간 게이지 */}
+            <View style={styles.vesselCard}>
+              <View style={styles.vesselHeaderRow}>
+                <Text style={styles.vesselTitle}>🫙 용기 용량 및 여유공간</Text>
+                <Text style={styles.vesselPctBadge}>
+                  투입 {vesselInfo.fillRatioPct}% · 여유 {vesselInfo.headroomPct}%
+                </Text>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.vesselChipScroll}
+              >
+                {VESSEL_SIZES_L.map((size) => {
+                  const active = vesselCapacityL === size;
+                  return (
+                    <TouchableOpacity
+                      key={`v-${size}`}
+                      style={[styles.vesselChip, active && styles.vesselChipActive]}
+                      onPress={() => setVesselCapacityL(size)}
+                    >
+                      <Text style={[styles.vesselChipText, active && styles.vesselChipTextActive]}>
+                        {size}L
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.gaugeTrack}>
+                <View
+                  style={[
+                    styles.gaugeFill,
+                    { width: `${vesselInfo.barWidthPct}%` },
+                    vesselInfo.isOver100
+                      ? styles.gaugeDanger
+                      : vesselInfo.isOver80
+                      ? styles.gaugeWarn
+                      : styles.gaugeSafe,
+                  ]}
+                />
+              </View>
+
+              <Text style={styles.vesselSummaryText}>
+                누적 투입 약 {vesselInfo.cumulativeVolumeL}L / 용기 {vesselInfo.selectedCapacityL}L
+                (여유 {vesselInfo.headroomL}L)
+              </Text>
+              <Text
+                style={[
+                  styles.vesselWarningText,
+                  vesselInfo.isOver100
+                    ? styles.warnDangerText
+                    : vesselInfo.isOver80
+                    ? styles.warnAmberText
+                    : styles.warnSafeText,
+                ]}
+              >
+                {vesselInfo.warningText}
+              </Text>
+              <Text style={styles.vesselNote}>
+                * 누적 투입량 기준이며 거르기·덜어내기·용기 이동 후 실제 잔량과 다를 수 있습니다.
+              </Text>
+            </View>
+
             <TouchableOpacity style={styles.saveButton} onPress={handleSaveTraditionalJournal}>
               <Text style={styles.saveButtonText}>전통주 기록하기</Text>
             </TouchableOpacity>
@@ -1956,7 +2121,7 @@ export default function App() {
               <Text style={styles.recipeSummaryText}>
                 • 단양주: 밑술만 빚어 발효 (덧술 없음){'\n'}• 이양주: 밑술 + 덧술 1회{'\n'}• 삼양주:
                 밑술 + 덧술 2회{'\n'}• 입국(단일균주): 깔끔·화사한 향{'\n'}• 누룩(야생균주):
-                구수·묵직한 복합미{'\n'}• 곡대비 물/누룩 비율표는 하단에서 자동 계산됩니다.
+                구수·묵직한 복합미{'\n'}• 곡대비 물/누룩 비율표와 용기 게이지는 하단에서 자동 계산됩니다.
               </Text>
             </ScrollView>
             <TouchableOpacity
@@ -2114,6 +2279,8 @@ export default function App() {
                   const isExpanded = !!expandedTradIds[item.id];
                   const ratio = buildTradRatioTable(item);
                   const numTag = getTradNumberTag(item.title, idx);
+                  const hasHarvestDate = Boolean(item.harvestDate && item.harvestDate.trim());
+                  const itemVessel = computeVesselInfo(item, item.vesselCapacityL ?? 20);
                   return (
                     <View key={item.id} style={styles.journalCard}>
                       <View style={styles.journalSummaryRow}>
@@ -2159,6 +2326,29 @@ export default function App() {
                             }
                           }}
                         >
+                          <View style={styles.stageBadgeRow}>
+                            <Text
+                              style={[
+                                styles.stageBadgeText,
+                                hasHarvestDate ? styles.agedText : styles.brewingText,
+                              ]}
+                            >
+                              {hasHarvestDate ? '●숙성중' : '○양조중'}
+                            </Text>
+                            {(itemVessel.isOver100 || itemVessel.isOver80) && (
+                              <Text
+                                style={[
+                                  styles.vesselMiniTag,
+                                  itemVessel.isOver100 ? styles.warnDangerText : styles.warnAmberText,
+                                ]}
+                              >
+                                {itemVessel.isOver100
+                                  ? `용량초과→${itemVessel.nextVesselL}L`
+                                  : `여유≤20%→${itemVessel.nextVesselL}L`}
+                              </Text>
+                            )}
+                          </View>
+
                           <Text style={styles.journalDetailLine}>
                             • 누룩: {item.nuruk} ({ratio.totalNurukG}g)
                           </Text>
@@ -2196,6 +2386,11 @@ export default function App() {
                               • 숙성 {getDPlusLabel(item.harvestDate, currentDateNow)}
                             </Text>
                           ) : null}
+
+                          <Text style={styles.journalDetailLine}>
+                            • 용기: {itemVessel.selectedCapacityL}L (투입 {itemVessel.fillRatioPct}% /
+                            여유 {itemVessel.headroomPct}%)
+                          </Text>
 
                           <Text style={styles.journalDetailLine}>
                             • 체크: 밑술거름 {item.filterBase ? '✓' : '✕'} / 법제{' '}
@@ -2372,7 +2567,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 저장한 레시피 폼 팝업 (전통주 수정·달력·저장 지원) */}
+      {/* 저장한 레시피 폼 팝업 (전통주 수정·달력·용기게이지·저장 지원) */}
       <Modal
         visible={!!recipePopup}
         transparent
@@ -2417,7 +2612,7 @@ export default function App() {
               nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
             >
-              {recipePopup?.kind === 'trad' && editingTradDraft && popupTradRatio ? (
+              {recipePopup?.kind === 'trad' && editingTradDraft && popupTradRatio && popupVesselInfo ? (
                 <View>
                   <Text style={styles.popupCompactLabel}>술 이름</Text>
                   <TextInput
@@ -2801,6 +2996,66 @@ export default function App() {
                       </Text>
                     </View>
                   </View>
+
+                  <View style={styles.popupRatioBox}>
+                    <Text style={styles.popupRatioTitle}>
+                      용기 용량 · 여유공간 (투입 {popupVesselInfo.fillRatioPct}% / 여유{' '}
+                      {popupVesselInfo.headroomPct}%)
+                    </Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                      <View style={{ flexDirection: 'row', gap: 5, marginBottom: 6 }}>
+                        {VESSEL_SIZES_L.map((size) => {
+                          const active = (editingTradDraft.vesselCapacityL ?? 20) === size;
+                          return (
+                            <TouchableOpacity
+                              key={`pv-${size}`}
+                              style={[styles.vesselChip, active && styles.vesselChipActive]}
+                              onPress={() =>
+                                setEditingTradDraft((prev) =>
+                                  prev ? { ...prev, vesselCapacityL: size } : prev
+                                )
+                              }
+                            >
+                              <Text
+                                style={[
+                                  styles.vesselChipText,
+                                  active && styles.vesselChipTextActive,
+                                ]}
+                              >
+                                {size}L
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </ScrollView>
+                    <View style={styles.gaugeTrack}>
+                      <View
+                        style={[
+                          styles.gaugeFill,
+                          { width: `${popupVesselInfo.barWidthPct}%` },
+                          popupVesselInfo.isOver100
+                            ? styles.gaugeDanger
+                            : popupVesselInfo.isOver80
+                            ? styles.gaugeWarn
+                            : styles.gaugeSafe,
+                        ]}
+                      />
+                    </View>
+                    <Text
+                      style={[
+                        styles.vesselWarningText,
+                        { marginTop: 5 },
+                        popupVesselInfo.isOver100
+                          ? styles.warnDangerText
+                          : popupVesselInfo.isOver80
+                          ? styles.warnAmberText
+                          : styles.warnSafeText,
+                      ]}
+                    >
+                      {popupVesselInfo.warningText}
+                    </Text>
+                  </View>
                 </View>
               ) : recipePopup?.kind === 'damgeum' ? (
                 <View>
@@ -2940,7 +3195,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
   },
-  statusChipText: { color: '#E2F5E7', fontSize: 13, fontWeight: '700' },
+  statusChipText: { fontSize: 13, fontWeight: '800' },
+  brewingText: { color: '#BAE6FD' },
+  agedText: { color: '#86EFAC' },
   tradBadge: {
     backgroundColor: '#9C5A2B',
     color: '#FFFFFF',
@@ -3143,6 +3400,51 @@ const styles = StyleSheet.create({
   tableCell: { flex: 1, fontSize: 11.5, color: '#222222', textAlign: 'center' },
   tableHeader: { fontWeight: '800', color: '#2E5A36' },
   ratioBold: { fontWeight: '800', color: '#C05621' },
+  vesselCard: {
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: '#D6DFD2',
+    borderRadius: 12,
+    padding: 12,
+    backgroundColor: '#FAFBF9',
+  },
+  vesselHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  vesselTitle: { fontSize: 13.5, fontWeight: '800', color: '#243E2B' },
+  vesselPctBadge: { fontSize: 11.5, fontWeight: '700', color: '#2E5A36' },
+  vesselChipScroll: { gap: 6, paddingBottom: 8 },
+  vesselChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    backgroundColor: '#FFFFFF',
+  },
+  vesselChipActive: { backgroundColor: '#2E5A36', borderColor: '#2E5A36' },
+  vesselChipText: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  vesselChipTextActive: { color: '#FFFFFF' },
+  gaugeTrack: {
+    height: 12,
+    borderRadius: 999,
+    backgroundColor: '#E5E7EB',
+    overflow: 'hidden',
+  },
+  gaugeFill: { height: '100%', borderRadius: 999 },
+  gaugeSafe: { backgroundColor: '#2E5A36' },
+  gaugeWarn: { backgroundColor: '#D97706' },
+  gaugeDanger: { backgroundColor: '#DC2626' },
+  vesselSummaryText: { fontSize: 12, color: '#374151', fontWeight: '600', marginTop: 7 },
+  vesselWarningText: { fontSize: 12, fontWeight: '800', marginTop: 3 },
+  warnSafeText: { color: '#2E5A36' },
+  warnAmberText: { color: '#B45309' },
+  warnDangerText: { color: '#B91C1C' },
+  vesselNote: { fontSize: 11, color: '#6B7280', marginTop: 4 },
   saveButton: {
     marginTop: 18,
     backgroundColor: '#2E5A36',
@@ -3191,9 +3493,7 @@ const styles = StyleSheet.create({
     elevation: 10,
     zIndex: 1,
   },
-  recipePopupScroll: {
-    flex: 1,
-  },
+  recipePopupScroll: { flex: 1 },
   recipePopupHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -3254,16 +3554,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     justifyContent: 'center',
   },
-  popupClearBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#374151',
-  },
-  popupProcessRow: {
-    flexDirection: 'row',
-    gap: 3,
-    marginTop: 7,
-  },
+  popupClearBtnText: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  popupProcessRow: { flexDirection: 'row', gap: 3, marginTop: 7 },
   popupProcessChip: {
     flex: 1,
     paddingVertical: 5,
@@ -3304,11 +3596,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     alignItems: 'center',
   },
-  popupSaveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-  },
+  popupSaveBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   recipePickerCard: {
     width: '100%',
     maxWidth: 390,
@@ -3533,6 +3821,21 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#E6ECE2',
     backgroundColor: '#FFFFFF',
+  },
+  stageBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 5,
+    gap: 6,
+  },
+  stageBadgeText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  vesselMiniTag: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   journalDetailLine: { fontSize: 12.5, color: '#333333', marginBottom: 3 },
   harvestLineRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
