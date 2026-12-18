@@ -91,6 +91,7 @@ interface DeotsulInput {
 interface TraditionalJournalEntry {
   id: string;
   title: string;
+  liquorName?: string;
   brewType: BrewStageType;
   nuruk: string;
   nurukG: string;
@@ -450,6 +451,17 @@ const getElapsedDaysLabel = (brewDateStr: string, referenceDate: Date = new Date
   return `담금 예정일 ${Math.abs(diffDays)}일 전`;
 };
 
+const getTradNumberTag = (title?: string, fallbackIndex = 0): string => {
+  const match = (title || '').match(/#\d+/);
+  return match ? match[0] : `#${fallbackIndex + 1}`;
+};
+
+const formatTradHeading = (item: TraditionalJournalEntry, fallbackIndex = 0): string => {
+  const tag = getTradNumberTag(item.title, fallbackIndex);
+  const trimmedName = (item.liquorName || '').trim();
+  return trimmedName ? `${tag} ${item.brewType} - ${trimmedName}` : `${tag} ${item.brewType}`;
+};
+
 const sortJournalsByBrewDateAsc = (list: JournalEntry[]): JournalEntry[] => {
   return [...list].sort((a, b) => {
     const cmp = a.brewDate.localeCompare(b.brewDate);
@@ -757,8 +769,10 @@ export default function App() {
           const parsedTrad: TraditionalJournalEntry[] = JSON.parse(tradSaved);
           if (Array.isArray(parsedTrad)) {
             setTradJournals(
-              parsedTrad.map((item) => ({
+              parsedTrad.map((item, idx) => ({
                 ...item,
+                title: item.title || `#${idx + 1}`,
+                liquorName: item.liquorName ?? '',
                 baseProcessMethod: item.baseProcessMethod || '죽',
               }))
             );
@@ -924,6 +938,23 @@ export default function App() {
     }
   };
 
+  const handleUpdateTradLiquorName = async (journalId: string, nextName: string) => {
+    const updated = tradJournals.map((entry) =>
+      entry.id === journalId ? { ...entry, liquorName: nextName } : entry
+    );
+    setTradJournals(updated);
+    setRecipePopup((prev) =>
+      prev?.kind === 'trad' && prev.item.id === journalId
+        ? { kind: 'trad', item: { ...prev.item, liquorName: nextName } }
+        : prev
+    );
+    try {
+      await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
+    } catch (e) {
+      console.error('전통주 이름 저장 실패:', e);
+    }
+  };
+
   const calcResult = useMemo(() => {
     const fKg = parseFloat(fruitKg) || 0;
     const lL = parseFloat(liquorL) || 0;
@@ -1017,7 +1048,8 @@ export default function App() {
 
     const newEntry: TraditionalJournalEntry = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      title: `전통주#${nextNum}`,
+      title: `#${nextNum}`,
+      liquorName: '',
       brewType: tradBrewType,
       nuruk: tradNuruk.trim() || '미입력',
       nurukG: savedNurukG,
@@ -1035,16 +1067,17 @@ export default function App() {
 
     const topIsOne = [newEntry, ...tradJournals]
       .reverse()
-      .map((item, idx) => ({ ...item, title: `전통주#${idx + 1}` }));
+      .map((item, idx) => ({ ...item, title: `#${idx + 1}` }));
 
     setTradJournals(topIsOne);
     await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(topIsOne));
     setTradSectionExpanded(false);
-    Alert.alert('저장 완료', `전통주#1 기록이 저장되었습니다. 메뉴(☰)에서 확인하세요.`);
+    Alert.alert('저장 완료', `#1 기록이 저장되었습니다. 메뉴(☰)에서 확인하세요.`);
   };
 
   const handleDeleteTradJournal = (item: TraditionalJournalEntry) => {
-    Alert.alert('기록 삭제', `${item.title} 기록을 삭제할까요?`, [
+    const label = formatTradHeading(item);
+    Alert.alert('기록 삭제', `${label} 기록을 삭제할까요?`, [
       { text: '취소', style: 'cancel' },
       {
         text: '삭제',
@@ -1053,7 +1086,7 @@ export default function App() {
           const filtered = tradJournals.filter((j) => j.id !== item.id);
           const renumbered = filtered.map((entry, idx) => ({
             ...entry,
-            title: `전통주#${idx + 1}`,
+            title: `#${idx + 1}`,
           }));
           setTradJournals(renumbered);
           await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(renumbered));
@@ -1953,22 +1986,41 @@ export default function App() {
               </TouchableOpacity>
 
               {tradSectionExpanded &&
-                tradJournals.map((item) => {
+                tradJournals.map((item, idx) => {
                   const isExpanded = !!expandedTradIds[item.id];
                   const ratio = buildTradRatioTable(item);
+                  const numTag = getTradNumberTag(item.title, idx);
                   return (
                     <View key={item.id} style={styles.journalCard}>
-                      <TouchableOpacity
-                        style={styles.journalSummaryRow}
-                        onPress={() =>
-                          setExpandedTradIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
-                        }
-                      >
-                        <Text style={styles.journalSummaryText}>
-                          {item.title} · {item.brewType}
-                        </Text>
-                        <Text style={styles.plusMinusIcon}>{isExpanded ? '−' : '+'}</Text>
-                      </TouchableOpacity>
+                      <View style={styles.journalSummaryRow}>
+                        <TouchableOpacity
+                          style={styles.tradHeaderLeft}
+                          activeOpacity={0.75}
+                          onPress={() =>
+                            setExpandedTradIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                          }
+                        >
+                          <Text style={styles.journalSummaryText} numberOfLines={1}>
+                            {numTag} {item.brewType} -
+                          </Text>
+                          <TextInput
+                            style={styles.tradNameSlotInput}
+                            value={item.liquorName ?? ''}
+                            onChangeText={(text) => handleUpdateTradLiquorName(item.id, text)}
+                            placeholder="술이름"
+                            placeholderTextColor="#9CA3AF"
+                            returnKeyType="done"
+                          />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() =>
+                            setExpandedTradIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                          }
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Text style={styles.plusMinusIcon}>{isExpanded ? '−' : '+'}</Text>
+                        </TouchableOpacity>
+                      </View>
 
                       {isExpanded && (
                         <TouchableOpacity
@@ -2004,7 +2056,7 @@ export default function App() {
                                   {
                                     mode: 'trad_harvest_journal',
                                     journalId: item.id,
-                                    title: item.title,
+                                    title: formatTradHeading(item, idx),
                                   },
                                   item.harvestDate
                                 )
@@ -2036,7 +2088,7 @@ export default function App() {
                               onPress={() => {
                                 setEditingKind('trad');
                                 setEditingJournalId(item.id);
-                                setEditingLiquorLabel(item.title);
+                                setEditingLiquorLabel(formatTradHeading(item, idx));
                                 setMemoDraft(item.memo || '');
                                 setMemoModalVisible(true);
                               }}
@@ -2214,7 +2266,7 @@ export default function App() {
             >
               <Text style={styles.recipePopupTitle}>
                 {recipePopup?.kind === 'trad'
-                  ? recipePopup.item.title
+                  ? formatTradHeading(recipePopup.item)
                   : recipePopup?.kind === 'damgeum'
                   ? recipePopup.item.liquorName
                   : ''}
@@ -3133,6 +3185,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8,
     paddingHorizontal: 10,
+    gap: 6,
+  },
+  tradHeaderLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minWidth: 0,
+  },
+  tradNameSlotInput: {
+    flex: 1,
+    minWidth: 64,
+    backgroundColor: '#E9ECE6',
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    borderRadius: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#222222',
   },
   journalSummaryText: { fontSize: 13.5, fontWeight: '700', color: '#222222' },
   plusMinusIcon: { fontSize: 17, fontWeight: '800', color: '#2E5A36' },
