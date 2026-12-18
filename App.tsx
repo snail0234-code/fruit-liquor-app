@@ -90,6 +90,7 @@ interface TraditionalJournalEntry {
   title: string;
   brewType: BrewStageType;
   nuruk: string;
+  nurukG: string;
   baseRiceType: RiceType;
   baseRiceKg: string;
   baseWaterL: string;
@@ -498,7 +499,11 @@ const makeDefaultDeotsul = (idx: number): DeotsulInput => ({
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('calculator');
+
+  // 4. 과일 레시피 그리드/상세 모달 & 5. 전통주 레시피 모달
+  const [recipePickerVisible, setRecipePickerVisible] = useState(false);
   const [selectedRecipeFruit, setSelectedRecipeFruit] = useState<FruitInfo | null>(null);
+  const [tradRecipeModalVisible, setTradRecipeModalVisible] = useState(false);
 
   // 담금주 계산기 상태
   const [selectedFruit, setSelectedFruit] = useState<FruitInfo | null>(null);
@@ -513,6 +518,7 @@ export default function App() {
   // 전통주 레시피/기록 상태
   const [tradBrewType, setTradBrewType] = useState<BrewStageType>('이양주');
   const [tradNuruk, setTradNuruk] = useState('');
+  const [tradNurukG, setTradNurukG] = useState('');
   const [baseRiceType, setBaseRiceType] = useState<RiceType>('맵쌀');
   const [baseRiceKg, setBaseRiceKg] = useState('');
   const [baseWaterL, setBaseWaterL] = useState('');
@@ -531,9 +537,12 @@ export default function App() {
   const [calYear, setCalYear] = useState(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth());
 
-  // 좌측 메뉴 & 일지 상태
+  // 좌측 메뉴 & 6. 헤더 작은 창(토글)
   const [menuOpen, setMenuOpen] = useState(false);
-  const [damgeumSectionExpanded, setDamgeumSectionExpanded] = useState(false); // 기본 + (접힘)
+  const [headerSummaryPopover, setHeaderSummaryPopover] = useState<'trad' | 'damgeum' | null>(
+    null
+  );
+  const [damgeumSectionExpanded, setDamgeumSectionExpanded] = useState(false);
   const [tradSectionExpanded, setTradSectionExpanded] = useState(true);
 
   const [journals, setJournals] = useState<JournalEntry[]>([]);
@@ -569,7 +578,8 @@ export default function App() {
   const ratioTableData = useMemo(() => {
     const baseRiceG = (parseFloat(baseRiceKg) || 0) * 1000;
     const baseWaterG = (parseFloat(baseWaterL) || 0) * 1000;
-    const baseNurukG = Math.round(baseRiceG * 0.4);
+    const parsedNurukG = parseFloat(tradNurukG);
+    const baseNurukVal = !isNaN(parsedNurukG) && parsedNurukG > 0 ? parsedNurukG : baseRiceG * 0.4;
 
     const rows: Array<{
       step: string;
@@ -582,7 +592,7 @@ export default function App() {
         step: `밑술 (${baseDate.slice(5)})`,
         grainG: Math.round(baseRiceG),
         waterG: Math.round(baseWaterG),
-        nurukG: baseNurukG,
+        nurukG: Math.round(baseNurukVal),
         method: `죽 (${baseRiceType})`,
       },
     ];
@@ -601,20 +611,23 @@ export default function App() {
 
     const totalGrainG = rows.reduce((acc, r) => acc + r.grainG, 0);
     const totalWaterG = rows.reduce((acc, r) => acc + (r.waterG || 0), 0);
-    const totalNurukG = rows.reduce((acc, r) => acc + (r.nurukG || 0), 0);
+    const totalNurukVal = rows.reduce((acc, r) => acc + (r.nurukG || 0), 0);
 
     const waterRatio = totalGrainG > 0 ? (totalWaterG / totalGrainG).toFixed(2) : '0.00';
-    const nurukRatio = totalGrainG > 0 ? (totalNurukG / totalGrainG).toFixed(3) : '0.000';
+    const nurukRatio = totalGrainG > 0 ? (totalNurukVal / totalGrainG).toFixed(3) : '0.000';
 
-    return { rows, totalGrainG, totalWaterG, totalNurukG, waterRatio, nurukRatio };
-  }, [baseRiceKg, baseWaterL, baseDate, baseRiceType, activeDeotsuls]);
+    return { rows, totalGrainG, totalWaterG, totalNurukG: totalNurukVal, waterRatio, nurukRatio };
+  }, [baseRiceKg, baseWaterL, tradNurukG, baseDate, baseRiceType, activeDeotsuls]);
 
   const resetToTopCalculator = () => {
     Keyboard.dismiss();
     setActiveTab('calculator');
+    setRecipePickerVisible(false);
     setSelectedRecipeFruit(null);
+    setTradRecipeModalVisible(false);
     setFruitDropdownOpen(false);
     setMenuOpen(false);
+    setHeaderSummaryPopover(null);
     setCalendarTarget(null);
     setMemoModalVisible(false);
     setSelectedFruit(null);
@@ -773,19 +786,16 @@ export default function App() {
       setCalendarTarget(null);
       return;
     }
-
     if (calendarTarget.mode === 'trad_base') {
       setBaseDate(pickedDateStr);
       setCalendarTarget(null);
       return;
     }
-
     if (calendarTarget.mode === 'trad_harvest') {
       setHarvestDate(pickedDateStr);
       setCalendarTarget(null);
       return;
     }
-
     if (calendarTarget.mode === 'trad_deotsul') {
       if (calendarTarget.index === 0) {
         setDeotsul1((prev) => ({ ...prev, date: pickedDateStr }));
@@ -815,9 +825,7 @@ export default function App() {
     }
 
     const updated = journals.map((item) =>
-      item.id === targetJournal.id
-        ? { ...item, harvestDate: pickedDateStr, notificationId: nextNotifId }
-        : item
+      item.id === targetJournal.id ? { ...item, harvestDate: pickedDateStr, notificationId: nextNotifId } : item
     );
     setJournals(updated);
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
@@ -953,6 +961,7 @@ export default function App() {
       title: `전통주#${nextNum}`,
       brewType: tradBrewType,
       nuruk: tradNuruk.trim() || '미입력',
+      nurukG: tradNurukG.trim() || String(ratioTableData.totalNurukG),
       baseRiceType,
       baseRiceKg: baseRiceKg || '0',
       baseWaterL: baseWaterL || '0',
@@ -1044,6 +1053,7 @@ export default function App() {
           onPress={() => {
             Keyboard.dismiss();
             setCurrentDateNow(new Date());
+            setHeaderSummaryPopover(null);
             setMenuOpen(true);
           }}
           activeOpacity={0.7}
@@ -1055,7 +1065,14 @@ export default function App() {
         </Text>
         <TouchableOpacity
           style={styles.recipeQuickBtn}
-          onPress={() => setSelectedRecipeFruit(selectedFruit || FRUITS[0])}
+          onPress={() => {
+            Keyboard.dismiss();
+            if (activeTab === 'calculator') {
+              setRecipePickerVisible(true);
+            } else {
+              setTradRecipeModalVisible(true);
+            }
+          }}
           activeOpacity={0.7}
         >
           <Text style={styles.recipeQuickText}>📖</Text>
@@ -1234,7 +1251,7 @@ export default function App() {
             </View>
 
             <TouchableOpacity style={styles.saveButton} onPress={handleSaveJournal}>
-              <Text style={styles.saveButtonText}>나의 숙성일지 기록하기</Text>
+              <Text style={styles.saveButtonText}>담금주 기록하기</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -1288,14 +1305,6 @@ export default function App() {
               ))}
             </View>
 
-            <Text style={styles.inputLabel}>누룩 종류</Text>
-            <TextInput
-              style={styles.plainInput}
-              value={tradNuruk}
-              onChangeText={setTradNuruk}
-              placeholder="예: 진주곡자(앉은뱅이밀), 향온국"
-            />
-
             <View style={styles.stageBox}>
               <Text style={styles.stageTitle}>밑술</Text>
               <View style={styles.segmentRow}>
@@ -1339,6 +1348,27 @@ export default function App() {
                   placeholder="예: 3.5"
                 />
                 <Text style={styles.unitText}>L</Text>
+              </View>
+
+              {/* 1. 누룩종류를 밑술 물양 아래로 배치 + 누룩양(g) */}
+              <Text style={styles.subLabel}>누룩 종류</Text>
+              <TextInput
+                style={styles.plainInput}
+                value={tradNuruk}
+                onChangeText={setTradNuruk}
+                placeholder="예: 진주곡자(앉은뱅이밀), 향온국"
+              />
+
+              <Text style={styles.subLabel}>누룩양 (g)</Text>
+              <View style={styles.inputWithUnit}>
+                <TextInput
+                  style={styles.textInput}
+                  keyboardType="decimal-pad"
+                  value={tradNurukG}
+                  onChangeText={setTradNurukG}
+                  placeholder={`자동 추천 ${ratioTableData.totalNurukG}g`}
+                />
+                <Text style={styles.unitText}>g</Text>
               </View>
 
               <Text style={styles.subLabel}>밑술 날짜</Text>
@@ -1518,6 +1548,7 @@ export default function App() {
         </ScrollView>
       )}
 
+      {/* 3. 하단 탭: 담금주 / 전통주 */}
       <View style={styles.bottomNavBar}>
         <TouchableOpacity
           style={[styles.bottomNavItem, activeTab === 'calculator' && styles.bottomNavItemActive]}
@@ -1533,7 +1564,7 @@ export default function App() {
               activeTab === 'calculator' && styles.bottomNavTextActive,
             ]}
           >
-            계산기
+            담금주
           </Text>
         </TouchableOpacity>
 
@@ -1556,7 +1587,52 @@ export default function App() {
         </TouchableOpacity>
       </View>
 
-      {/* 과일 레시피 상세 모달 (복구) */}
+      {/* 4. 과일 레시피 선택 그리드 (13종 그림 복구) */}
+      <Modal
+        visible={recipePickerVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setRecipePickerVisible(false)}
+      >
+        <View style={styles.modalCenterOverlay}>
+          <View style={styles.recipePickerCard}>
+            <View style={styles.recipeDetailHeader}>
+              <Text style={styles.recipeDetailTitle}>담금주 레시피 선택 (13종)</Text>
+              <TouchableOpacity onPress={() => setRecipePickerVisible(false)}>
+                <Text style={styles.recipeCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ marginTop: 10 }}>
+              <View style={styles.recipeGrid}>
+                {FRUITS.map((fruit) => (
+                  <TouchableOpacity
+                    key={fruit.name}
+                    style={styles.recipeGridCard}
+                    onPress={() => {
+                      setRecipePickerVisible(false);
+                      setSelectedRecipeFruit(fruit);
+                    }}
+                  >
+                    <View style={styles.recipeIllustrationBox}>
+                      <Image
+                        source={FRUIT_IMAGES[fruit.name]}
+                        style={styles.recipeCardImage}
+                        resizeMode="cover"
+                      />
+                    </View>
+                    <Text style={styles.recipeCardTitle}>{fruit.liquorName}</Text>
+                    <Text style={styles.recipeCardSeason} numberOfLines={1}>
+                      {fruit.season}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* 과일 레시피 상세 모달 */}
       <Modal
         visible={!!selectedRecipeFruit}
         transparent
@@ -1610,6 +1686,38 @@ export default function App() {
                 </TouchableOpacity>
               </>
             )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* 5. 전통주 레시피 모달 */}
+      <Modal
+        visible={tradRecipeModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTradRecipeModalVisible(false)}
+      >
+        <View style={styles.modalCenterOverlay}>
+          <View style={styles.recipeDetailCard}>
+            <View style={styles.recipeDetailHeader}>
+              <Text style={styles.recipeDetailTitle}>전통주 레시피 가이드</Text>
+              <TouchableOpacity onPress={() => setTradRecipeModalVisible(false)}>
+                <Text style={styles.recipeCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ marginVertical: 12 }}>
+              <Text style={styles.recipeSummaryText}>
+                • 단양주: 밑술만 빚어 발효 (덧술 없음){'\n'}• 이양주: 밑술 + 덧술 1회{'\n'}• 삼양주:
+                밑술 + 덧술 2회{'\n'}• 입국(단일균주): 깔끔·화사한 향{'\n'}• 누룩(야생균주):
+                구수·묵직한 복합미{'\n'}• 곡대비 물/누룩 비율표는 하단에서 자동 계산됩니다.
+              </Text>
+            </ScrollView>
+            <TouchableOpacity
+              style={styles.recipeDoneBtn}
+              onPress={() => setTradRecipeModalVisible(false)}
+            >
+              <Text style={styles.recipeDoneText}>닫기</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -1728,25 +1836,82 @@ export default function App() {
         visible={menuOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setMenuOpen(false)}
+        onRequestClose={() => {
+          setHeaderSummaryPopover(null);
+          setMenuOpen(false);
+        }}
       >
         <View style={styles.drawerOverlay}>
           <View style={styles.drawerContainer}>
             <View style={styles.drawerHeader}>
               <Text style={styles.drawerTitle}>메뉴</Text>
-              <TouchableOpacity onPress={() => setMenuOpen(false)}>
+              <TouchableOpacity
+                onPress={() => {
+                  setHeaderSummaryPopover(null);
+                  setMenuOpen(false);
+                }}
+              >
                 <Text style={styles.drawerClose}>✕</Text>
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.journalList} contentContainerStyle={{ paddingBottom: 36 }}>
+            {/* 6. 누르면 작은 창이 뜨고 다시 누르면 사라지는 요약 팝오버 */}
+            {headerSummaryPopover && (
               <TouchableOpacity
-                style={styles.drawerSectionHeader}
-                onPress={() => setTradSectionExpanded((p) => !p)}
+                activeOpacity={0.95}
+                style={styles.summaryPopoverBox}
+                onPress={() => setHeaderSummaryPopover(null)}
               >
-                <Text style={styles.drawerSectionTitle}>🍶 전통주 ({tradJournals.length})</Text>
-                <Text style={styles.sectionPlusMinusIcon}>{tradSectionExpanded ? '−' : '+'}</Text>
+                <Text style={styles.summaryPopoverTitle}>
+                  {headerSummaryPopover === 'trad'
+                    ? '🍶 전통주 담금 요약 (누르면 닫힘)'
+                    : '📔 담금주 담금 요약 (누르면 닫힘)'}
+                </Text>
+                {headerSummaryPopover === 'trad' ? (
+                  tradJournals.length > 0 ? (
+                    <Text style={styles.summaryPopoverText}>
+                      최신: {tradJournals[0].title} ({tradJournals[0].brewType}) · 밑술{' '}
+                      {tradJournals[0].baseRiceType} {tradJournals[0].baseRiceKg}kg / 물{' '}
+                      {tradJournals[0].baseWaterL}L / 누룩 {tradJournals[0].nuruk}{' '}
+                      {tradJournals[0].nurukG}g
+                    </Text>
+                  ) : (
+                    <Text style={styles.summaryPopoverText}>저장된 전통주 기록이 없습니다.</Text>
+                  )
+                ) : journals.length > 0 ? (
+                  <Text style={styles.summaryPopoverText}>
+                    최신: {journals[journals.length - 1].liquorName} (
+                    {journals[journals.length - 1].brewDate}) · 과일{' '}
+                    {journals[journals.length - 1].fruitKg}kg / 술{' '}
+                    {journals[journals.length - 1].liquorL}L / 예상{' '}
+                    {journals[journals.length - 1].expectedAbv}%
+                  </Text>
+                ) : (
+                  <Text style={styles.summaryPopoverText}>저장된 담금주 기록이 없습니다.</Text>
+                )}
               </TouchableOpacity>
+            )}
+
+            <ScrollView style={styles.journalList} contentContainerStyle={{ paddingBottom: 36 }}>
+              <View style={styles.drawerSectionHeader}>
+                <TouchableOpacity
+                  style={{ flex: 1 }}
+                  onPress={() => setTradSectionExpanded((p) => !p)}
+                >
+                  <Text style={styles.drawerSectionTitle}>🍶 전통주 ({tradJournals.length})</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.popoverTriggerBtn}
+                  onPress={() =>
+                    setHeaderSummaryPopover((prev) => (prev === 'trad' ? null : 'trad'))
+                  }
+                >
+                  <Text style={styles.popoverTriggerText}>요약</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setTradSectionExpanded((p) => !p)}>
+                  <Text style={styles.sectionPlusMinusIcon}>{tradSectionExpanded ? '−' : '+'}</Text>
+                </TouchableOpacity>
+              </View>
 
               {tradSectionExpanded &&
                 tradJournals.map((item) => {
@@ -1767,7 +1932,9 @@ export default function App() {
 
                       {isExpanded && (
                         <View style={styles.journalDetailBox}>
-                          <Text style={styles.journalDetailLine}>• 누룩: {item.nuruk}</Text>
+                          <Text style={styles.journalDetailLine}>
+                            • 누룩: {item.nuruk} ({item.nurukG || 0}g)
+                          </Text>
                           <Text style={styles.journalDetailLine}>
                             • 밑술: {item.baseRiceType} {item.baseRiceKg}kg / 물 {item.baseWaterL}L
                             ({item.baseDate})
@@ -1816,15 +1983,27 @@ export default function App() {
                   );
                 })}
 
-              <TouchableOpacity
-                style={styles.drawerSectionHeader}
-                onPress={() => setDamgeumSectionExpanded((p) => !p)}
-              >
-                <Text style={styles.drawerSectionTitle}>📔 담금주 ({journals.length})</Text>
-                <Text style={styles.sectionPlusMinusIcon}>
-                  {damgeumSectionExpanded ? '−' : '+'}
-                </Text>
-              </TouchableOpacity>
+              <View style={styles.drawerSectionHeader}>
+                <TouchableOpacity
+                  style={{ flex: 1 }}
+                  onPress={() => setDamgeumSectionExpanded((p) => !p)}
+                >
+                  <Text style={styles.drawerSectionTitle}>📔 담금주 ({journals.length})</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.popoverTriggerBtn}
+                  onPress={() =>
+                    setHeaderSummaryPopover((prev) => (prev === 'damgeum' ? null : 'damgeum'))
+                  }
+                >
+                  <Text style={styles.popoverTriggerText}>요약</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setDamgeumSectionExpanded((p) => !p)}>
+                  <Text style={styles.sectionPlusMinusIcon}>
+                    {damgeumSectionExpanded ? '−' : '+'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
               {damgeumSectionExpanded &&
                 journals.map((item) => {
@@ -1931,7 +2110,13 @@ export default function App() {
                 })}
             </ScrollView>
           </View>
-          <TouchableOpacity style={styles.drawerBackdrop} onPress={() => setMenuOpen(false)} />
+          <TouchableOpacity
+            style={styles.drawerBackdrop}
+            onPress={() => {
+              setHeaderSummaryPopover(null);
+              setMenuOpen(false);
+            }}
+          />
         </View>
       </Modal>
     </SafeAreaView>
@@ -2222,6 +2407,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
   },
+  recipePickerCard: {
+    width: '100%',
+    maxWidth: 390,
+    maxHeight: SCREEN_HEIGHT * 0.84,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+  },
+  recipeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingBottom: 16,
+  },
+  recipeGridCard: {
+    width: '48%',
+    backgroundColor: '#FAFBF9',
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E7DC',
+  },
+  recipeIllustrationBox: {
+    height: 92,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#FFF8EC',
+    marginBottom: 8,
+  },
+  recipeCardImage: { width: '100%', height: '100%' },
+  recipeCardTitle: { fontSize: 14.5, fontWeight: '800', color: '#222222' },
+  recipeCardSeason: { fontSize: 11.5, color: '#2E5A36', marginTop: 2, fontWeight: '600' },
   recipeDetailCard: {
     width: '100%',
     maxWidth: 380,
@@ -2242,7 +2460,7 @@ const styles = StyleSheet.create({
   recipeDetailSeason: { fontSize: 12.5, color: '#2E5A36', fontWeight: '600', marginTop: 2 },
   recipeCloseText: { fontSize: 20, color: '#666666', fontWeight: '700' },
   recipeDetailHeroImage: { width: '100%', height: 150, borderRadius: 12, marginBottom: 10 },
-  recipeSummaryText: { fontSize: 13.5, color: '#374151', lineHeight: 20, marginBottom: 10 },
+  recipeSummaryText: { fontSize: 13.5, color: '#374151', lineHeight: 21, marginBottom: 10 },
   stepItemCard: {
     backgroundColor: '#FAFBF9',
     borderRadius: 10,
@@ -2355,6 +2573,16 @@ const styles = StyleSheet.create({
   },
   drawerTitle: { fontSize: 18, fontWeight: '800', color: '#2C3E2D' },
   drawerClose: { fontSize: 22, color: '#555', padding: 4 },
+  summaryPopoverBox: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#EAF3EC',
+    borderWidth: 1,
+    borderColor: '#9BC0A4',
+  },
+  summaryPopoverTitle: { fontSize: 12, fontWeight: '800', color: '#1E4627', marginBottom: 3 },
+  summaryPopoverText: { fontSize: 12, color: '#243B28', lineHeight: 17 },
   drawerSectionHeader: {
     marginTop: 10,
     marginBottom: 6,
@@ -2363,10 +2591,17 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: '#F2F6F3',
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   drawerSectionTitle: { fontSize: 15, fontWeight: '700', color: '#2E5A36' },
+  popoverTriggerBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: '#DCEAE0',
+  },
+  popoverTriggerText: { fontSize: 11, fontWeight: '700', color: '#244A2D' },
   sectionPlusMinusIcon: { fontSize: 20, fontWeight: '800', color: '#2E5A36' },
   journalList: { flex: 1 },
   journalCard: {
