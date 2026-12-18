@@ -114,7 +114,9 @@ type CalendarTarget =
   | { mode: 'trad_base' }
   | { mode: 'trad_harvest' }
   | { mode: 'trad_harvest_journal'; journalId: string; title: string }
-  | { mode: 'trad_deotsul'; index: number };
+  | { mode: 'trad_deotsul'; index: number }
+  | { mode: 'popup_trad_base'; title: string }
+  | { mode: 'popup_trad_deotsul'; index: number; title: string };
 
 type RecipePopupState =
   | { kind: 'trad'; item: TraditionalJournalEntry }
@@ -927,6 +929,23 @@ export default function App() {
       setCalendarTarget(null);
       return;
     }
+    if (calendarTarget.mode === 'popup_trad_base') {
+      setEditingTradDraft((prev) => (prev ? { ...prev, baseDate: pickedDateStr } : prev));
+      setCalendarTarget(null);
+      return;
+    }
+    if (calendarTarget.mode === 'popup_trad_deotsul') {
+      const idx = calendarTarget.index;
+      setEditingTradDraft((prev) => {
+        if (!prev) return prev;
+        const next = [...(prev.deotsuls || [])];
+        if (!next[idx]) return prev;
+        next[idx] = { ...next[idx], date: pickedDateStr };
+        return { ...prev, deotsuls: next };
+      });
+      setCalendarTarget(null);
+      return;
+    }
     if (calendarTarget.mode === 'trad_harvest_journal') {
       setEditingTradDraft((prev) =>
         prev && prev.id === calendarTarget.journalId
@@ -1230,6 +1249,20 @@ export default function App() {
       deotsuls: (source.deotsuls || []).slice(0, activeCount),
     });
   }, [recipePopup, editingTradDraft]);
+
+  const calendarCaptionText = useMemo(() => {
+    if (!calendarTarget) return '날짜 선택';
+    if (calendarTarget.mode === 'harvest') return `${calendarTarget.liquorName} · 과일 건지는 날 변경`;
+    if (calendarTarget.mode === 'trad_harvest_journal') return `${calendarTarget.title} · 채주 날짜 변경`;
+    if (calendarTarget.mode === 'popup_trad_base') return `${calendarTarget.title} · 밑술 날짜 변경`;
+    if (calendarTarget.mode === 'popup_trad_deotsul') {
+      return `${calendarTarget.title} · 덧술 ${calendarTarget.index + 1} 날짜 변경`;
+    }
+    if (calendarTarget.mode === 'trad_base') return '밑술 날짜 변경';
+    if (calendarTarget.mode === 'trad_deotsul') return `덧술 ${calendarTarget.index + 1} 날짜 변경`;
+    if (calendarTarget.mode === 'trad_harvest') return '채주 날짜 변경';
+    return '날짜 선택';
+  }, [calendarTarget]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -1941,13 +1974,7 @@ export default function App() {
       >
         <View style={styles.modalCenterOverlay}>
           <View style={styles.calendarModalCard}>
-            <Text style={styles.calendarSubCaption}>
-              {calendarTarget?.mode === 'harvest'
-                ? `${calendarTarget.liquorName} · 과일 건지는 날 변경`
-                : calendarTarget?.mode === 'trad_harvest_journal'
-                ? `${calendarTarget.title} · 채주 날짜 변경`
-                : '날짜 선택'}
-            </Text>
+            <Text style={styles.calendarSubCaption}>{calendarCaptionText}</Text>
             <View style={styles.calendarHeader}>
               <TouchableOpacity
                 onPress={() => {
@@ -2341,7 +2368,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 저장한 레시피 폼 팝업 (전통주 수정·저장 지원) */}
+      {/* 저장한 레시피 폼 팝업 (전통주 수정·달력·저장 지원) */}
       <Modal
         visible={!!recipePopup}
         transparent
@@ -2530,14 +2557,22 @@ export default function App() {
                     </View>
 
                     <Text style={styles.popupMiniSub}>밑술 날짜</Text>
-                    <TextInput
-                      style={styles.popupEditInput}
-                      value={editingTradDraft.baseDate}
-                      onChangeText={(val) =>
-                        setEditingTradDraft((prev) => (prev ? { ...prev, baseDate: val } : prev))
+                    <TouchableOpacity
+                      style={[styles.popupEditInput, { justifyContent: 'center' }]}
+                      onPress={() =>
+                        openCalendarForTarget(
+                          {
+                            mode: 'popup_trad_base',
+                            title: formatTradHeading(editingTradDraft),
+                          },
+                          editingTradDraft.baseDate
+                        )
                       }
-                      placeholder="YYYY-MM-DD"
-                    />
+                    >
+                      <Text style={styles.popupReadValCompact}>
+                        {editingTradDraft.baseDate || '달력 선택'}
+                      </Text>
+                    </TouchableOpacity>
                   </View>
 
                   {(editingTradDraft.deotsuls || [])
@@ -2615,19 +2650,23 @@ export default function App() {
                           </View>
                           <View style={{ flex: 1.25 }}>
                             <Text style={styles.popupMiniSub}>날짜</Text>
-                            <TextInput
-                              style={styles.popupEditInput}
-                              value={d.date}
-                              onChangeText={(val) =>
-                                setEditingTradDraft((prev) => {
-                                  if (!prev) return prev;
-                                  const next = [...prev.deotsuls];
-                                  next[i] = { ...next[i], date: val };
-                                  return { ...prev, deotsuls: next };
-                                })
+                            <TouchableOpacity
+                              style={[styles.popupEditInput, { justifyContent: 'center' }]}
+                              onPress={() =>
+                                openCalendarForTarget(
+                                  {
+                                    mode: 'popup_trad_deotsul',
+                                    index: i,
+                                    title: formatTradHeading(editingTradDraft),
+                                  },
+                                  d.date
+                                )
                               }
-                              placeholder="YYYY-MM-DD"
-                            />
+                            >
+                              <Text style={styles.popupReadValCompact} numberOfLines={1}>
+                                {d.date || '달력'}
+                              </Text>
+                            </TouchableOpacity>
                           </View>
                         </View>
                       </View>
