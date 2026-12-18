@@ -1830,7 +1830,7 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 좌측 메뉴 (원래 헤더로 복구) */}
+      {/* 좌측 메뉴 */}
       <Modal
         visible={menuOpen}
         transparent
@@ -1864,19 +1864,29 @@ export default function App() {
               </TouchableOpacity>
 
               {tradSectionExpanded &&
-                tradJournals.map((item) => (
-                  <View key={item.id} style={styles.journalCard}>
-                    <TouchableOpacity
-                      style={styles.journalSummaryRow}
-                      onPress={() => setFloatingJournalModal({ kind: 'trad', item })}
-                    >
-                      <Text style={styles.journalSummaryText}>
-                        {item.title} · {item.brewType}
-                      </Text>
-                      <Text style={styles.plusMinusIcon}>+</Text>
-                    </TouchableOpacity>
-                  </View>
-                ))}
+                tradJournals.map((item) => {
+                  const isOpen =
+                    floatingJournalModal?.kind === 'trad' && floatingJournalModal.item.id === item.id;
+                  return (
+                    <View key={item.id} style={styles.journalCard}>
+                      <TouchableOpacity
+                        style={styles.journalSummaryRow}
+                        onPress={() =>
+                          setFloatingJournalModal((prev) =>
+                            prev?.kind === 'trad' && prev.item.id === item.id
+                              ? null
+                              : { kind: 'trad', item }
+                          )
+                        }
+                      >
+                        <Text style={styles.journalSummaryText}>
+                          {item.title} · {item.brewType}
+                        </Text>
+                        <Text style={styles.plusMinusIcon}>{isOpen ? '−' : '+'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
 
               <TouchableOpacity
                 style={styles.drawerSectionHeader}
@@ -1889,19 +1899,30 @@ export default function App() {
               </TouchableOpacity>
 
               {damgeumSectionExpanded &&
-                journals.map((item) => (
-                  <View key={item.id} style={styles.journalCard}>
-                    <TouchableOpacity
-                      style={styles.journalSummaryRow}
-                      onPress={() => setFloatingJournalModal({ kind: 'damgeum', item })}
-                    >
-                      <Text style={styles.journalSummaryText}>
-                        {item.liquorName} - {item.brewDate}
-                      </Text>
-                      <Text style={styles.plusMinusIcon}>+</Text>
-                    </TouchableOpacity>
-                  </View>
-                ))}
+                journals.map((item) => {
+                  const isOpen =
+                    floatingJournalModal?.kind === 'damgeum' &&
+                    floatingJournalModal.item.id === item.id;
+                  return (
+                    <View key={item.id} style={styles.journalCard}>
+                      <TouchableOpacity
+                        style={styles.journalSummaryRow}
+                        onPress={() =>
+                          setFloatingJournalModal((prev) =>
+                            prev?.kind === 'damgeum' && prev.item.id === item.id
+                              ? null
+                              : { kind: 'damgeum', item }
+                          )
+                        }
+                      >
+                        <Text style={styles.journalSummaryText}>
+                          {item.liquorName} - {item.brewDate}
+                        </Text>
+                        <Text style={styles.plusMinusIcon}>{isOpen ? '−' : '+'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
             </ScrollView>
           </View>
           <TouchableOpacity
