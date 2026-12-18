@@ -112,6 +112,7 @@ type CalendarTarget =
   | { mode: 'harvest'; journalId: string; liquorName: string }
   | { mode: 'trad_base' }
   | { mode: 'trad_harvest' }
+  | { mode: 'trad_harvest_journal'; journalId: string; title: string }
   | { mode: 'trad_deotsul'; index: number };
 
 type RecipePopupState =
@@ -833,6 +834,20 @@ export default function App() {
     }
     if (calendarTarget.mode === 'trad_harvest') {
       setHarvestDate(pickedDateStr);
+      setCalendarTarget(null);
+      return;
+    }
+    if (calendarTarget.mode === 'trad_harvest_journal') {
+      const updatedTrad = tradJournals.map((entry) =>
+        entry.id === calendarTarget.journalId ? { ...entry, harvestDate: pickedDateStr } : entry
+      );
+      setTradJournals(updatedTrad);
+      await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updatedTrad));
+      setRecipePopup((prev) =>
+        prev?.kind === 'trad' && prev.item.id === calendarTarget.journalId
+          ? { kind: 'trad', item: { ...prev.item, harvestDate: pickedDateStr } }
+          : prev
+      );
       setCalendarTarget(null);
       return;
     }
@@ -1805,6 +1820,8 @@ export default function App() {
             <Text style={styles.calendarSubCaption}>
               {calendarTarget?.mode === 'harvest'
                 ? `${calendarTarget.liquorName} · 과일 건지는 날 변경`
+                : calendarTarget?.mode === 'trad_harvest_journal'
+                ? `${calendarTarget.title} · 채주 날짜 변경`
                 : '날짜 선택'}
             </Text>
             <View style={styles.calendarHeader}>
@@ -1975,9 +1992,34 @@ export default function App() {
                           <Text style={styles.journalDetailLine}>
                             • 덧술 횟수: {item.deotsuls.length}회
                           </Text>
-                          <Text style={styles.journalDetailLine}>
-                            • 채주: {item.harvestDate || '비어 있음'}
-                          </Text>
+
+                          <View style={styles.harvestLineRow}>
+                            <Text style={styles.journalDetailLine}>
+                              • 채주: {item.harvestDate || '비어 있음'}
+                            </Text>
+                            <TouchableOpacity
+                              style={styles.inlineCalendarBtn}
+                              onPress={() =>
+                                openCalendarForTarget(
+                                  {
+                                    mode: 'trad_harvest_journal',
+                                    journalId: item.id,
+                                    title: item.title,
+                                  },
+                                  item.harvestDate
+                                )
+                              }
+                            >
+                              <Text style={styles.inlineCalendarIcon}>📅</Text>
+                            </TouchableOpacity>
+                          </View>
+
+                          {item.harvestDate ? (
+                            <Text style={styles.elapsedDaysLine}>
+                              • 숙성 {getDPlusLabel(item.harvestDate, currentDateNow)}
+                            </Text>
+                          ) : null}
+
                           <Text style={styles.journalDetailLine}>
                             • 체크: 밑술거름 {item.filterBase ? '✓' : '✕'} / 법제{' '}
                             {item.beopje ? '✓' : '✕'}
@@ -2348,7 +2390,12 @@ export default function App() {
                   <Text style={styles.popupCompactLabel}>채주 날짜</Text>
                   <View style={styles.popupReadBoxCompact}>
                     <Text style={styles.popupReadValCompact}>
-                      {recipePopup.item.harvestDate || '비어 있음'}
+                      {recipePopup.item.harvestDate
+                        ? `${recipePopup.item.harvestDate} (숙성 ${getDPlusLabel(
+                            recipePopup.item.harvestDate,
+                            currentDateNow
+                          )})`
+                        : '비어 있음'}
                     </Text>
                   </View>
 
