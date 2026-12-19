@@ -920,14 +920,15 @@ export default function App() {
         }
       }
 
+      const mediaTypes = ImagePicker.MediaTypeOptions.Images;
       const result =
         source === 'camera'
           ? await ImagePicker.launchCameraAsync({
-              mediaTypes: ['images'],
+              mediaTypes,
               quality: 0.8,
             })
           : await ImagePicker.launchImageLibraryAsync({
-              mediaTypes: ['images'],
+              mediaTypes,
               quality: 0.8,
             });
 
@@ -3269,7 +3270,11 @@ export default function App() {
                       <Text style={styles.popupRatioTitle}>
                         저장된 사진 ({editingTradDraft.photos?.length}장)
                       </Text>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 6 }}
+                      >
                         {editingTradDraft.photos?.map((p) => (
                           <TouchableOpacity key={p.id} onPress={() => setPreviewPhoto(p)}>
                             <Image source={{ uri: p.uri }} style={styles.popupPhotoThumb} />
