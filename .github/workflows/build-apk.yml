@@ -34,7 +34,8 @@ jobs:
       - name: Install dependencies
         run: |
           npm install
-          npx expo install expo-image-picker@~16.0.0 -- --no-audit --no-fund
+          npx expo install expo-image-picker@~16.0.0 expo-file-system@~18.0.0 -- --no-audit --no-fund
+          npm install
 
       - name: Build Android APK locally on GitHub runner
         env:
