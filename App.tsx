@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import * as ImagePicker from 'expo-image-picker';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -89,6 +90,13 @@ interface DeotsulInput {
   processMethod: ProcessMethodType;
 }
 
+interface BrewPhotoEntry {
+  id: string;
+  uri: string;
+  date: string;
+  note?: string;
+}
+
 interface TraditionalJournalEntry {
   id: string;
   title: string;
@@ -106,6 +114,7 @@ interface TraditionalJournalEntry {
   filterBase: boolean;
   beopje: boolean;
   vesselCapacityL?: number;
+  photos?: BrewPhotoEntry[];
   memo?: string;
 }
 
@@ -117,6 +126,7 @@ type CalendarTarget =
   | { mode: 'trad_harvest' }
   | { mode: 'trad_harvest_journal'; journalId: string; title: string }
   | { mode: 'trad_deotsul'; index: number }
+  | { mode: 'photo_entry'; photoId: string }
   | { mode: 'popup_trad_base'; title: string }
   | { mode: 'popup_trad_deotsul'; index: number; title: string };
 
@@ -669,6 +679,9 @@ export default function App() {
   const [beopje, setBeopje] = useState(false);
   const [vesselCapacityL, setVesselCapacityL] = useState<number>(3);
   const [vesselManualOverride, setVesselManualOverride] = useState<boolean>(false);
+  const [tradVesselTipExpanded, setTradVesselTipExpanded] = useState(false);
+  const [brewPhotos, setBrewPhotos] = useState<BrewPhotoEntry[]>([]);
+  const [previewPhoto, setPreviewPhoto] = useState<BrewPhotoEntry | null>(null);
 
   const [currentDateNow, setCurrentDateNow] = useState<Date>(() => new Date());
 
@@ -757,6 +770,11 @@ export default function App() {
     [baseRiceKg, baseWaterL, tradNurukG, activeDeotsuls, vesselCapacityL]
   );
 
+  const sortedBrewPhotos = useMemo(
+    () => [...brewPhotos].sort((a, b) => b.date.localeCompare(a.date)),
+    [brewPhotos]
+  );
+
   const resetToTopCalculator = () => {
     Keyboard.dismiss();
     setActiveTab('calculator');
@@ -767,6 +785,7 @@ export default function App() {
     setMenuOpen(false);
     setRecipePopup(null);
     setEditingTradDraft(null);
+    setPreviewPhoto(null);
     setTradSectionExpanded(false);
     setDamgeumSectionExpanded(false);
     setExpandedTradIds({});
@@ -872,6 +891,7 @@ export default function App() {
                   liquorName: item.liquorName ?? '',
                   baseProcessMethod: item.baseProcessMethod || '죽',
                   vesselCapacityL: item.vesselCapacityL || autoVessel.autoCapacityL,
+                  photos: Array.isArray(item.photos) ? item.photos : [],
                 };
               })
             );
@@ -883,6 +903,52 @@ export default function App() {
     };
     initAppData();
   }, []);
+
+  const handlePickBrewPhoto = async (source: 'library' | 'camera') => {
+    try {
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('카메라 권한 필요', '설정에서 카메라 권한을 허용해 주세요.');
+          return;
+        }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('갤러리 권한 필요', '설정에서 사진 접근 권한을 허용해 주세요.');
+          return;
+        }
+      }
+
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync({
+              mediaTypes: ['images'],
+              quality: 0.8,
+            })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.8,
+            });
+
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+      const newPhoto: BrewPhotoEntry = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        uri: asset.uri,
+        date: getTodayString(),
+        note: '',
+      };
+      setBrewPhotos((prev) => [newPhoto, ...prev]);
+    } catch (e) {
+      Alert.alert('사진 추가 실패', '사진을 불러오는 중 오류가 발생했습니다.');
+    }
+  };
+
+  const handleDeleteBrewPhoto = (photoId: string) => {
+    setBrewPhotos((prev) => prev.filter((p) => p.id !== photoId));
+    if (previewPhoto?.id === photoId) setPreviewPhoto(null);
+  };
 
   const openCalendarForTarget = (target: CalendarTarget, currentVal?: string) => {
     Keyboard.dismiss();
@@ -914,6 +980,7 @@ export default function App() {
       liquorName: item.liquorName ?? '',
       baseProcessMethod: item.baseProcessMethod || '죽',
       vesselCapacityL: item.vesselCapacityL || autoVessel.autoCapacityL,
+      photos: Array.isArray(item.photos) ? item.photos : [],
       deotsuls: normalizedDeotsuls,
     });
     setRecipePopup({ kind: 'trad', item });
@@ -973,6 +1040,7 @@ export default function App() {
       baseRiceKg: (editingTradDraft.baseRiceKg || '').trim() || '0',
       baseWaterL: (editingTradDraft.baseWaterL || '').trim() || '0',
       vesselCapacityL: editingTradDraft.vesselCapacityL || autoVessel.autoCapacityL,
+      photos: Array.isArray(editingTradDraft.photos) ? editingTradDraft.photos : [],
       deotsuls: slicedDeotsuls,
     };
 
@@ -1039,6 +1107,14 @@ export default function App() {
     }
     if (calendarTarget.mode === 'trad_harvest') {
       setHarvestDate(pickedDateStr);
+      setCalendarTarget(null);
+      return;
+    }
+    if (calendarTarget.mode === 'photo_entry') {
+      const photoId = calendarTarget.photoId;
+      setBrewPhotos((prev) =>
+        prev.map((p) => (p.id === photoId ? { ...p, date: pickedDateStr } : p))
+      );
       setCalendarTarget(null);
       return;
     }
@@ -1279,6 +1355,7 @@ export default function App() {
       filterBase,
       beopje,
       vesselCapacityL,
+      photos: brewPhotos.map((p) => ({ ...p })),
       memo: '',
     };
 
@@ -1382,6 +1459,7 @@ export default function App() {
     if (!calendarTarget) return '날짜 선택';
     if (calendarTarget.mode === 'harvest') return `${calendarTarget.liquorName} · 과일 건지는 날 변경`;
     if (calendarTarget.mode === 'trad_harvest_journal') return `${calendarTarget.title} · 채주 날짜 변경`;
+    if (calendarTarget.mode === 'photo_entry') return '사진 촬영/기록 날짜 변경';
     if (calendarTarget.mode === 'popup_trad_base') return `${calendarTarget.title} · 밑술 날짜 변경`;
     if (calendarTarget.mode === 'popup_trad_deotsul') {
       return `${calendarTarget.title} · 덧술 ${calendarTarget.index + 1} 날짜 변경`;
@@ -1643,6 +1721,86 @@ export default function App() {
                 </Text>
               </View>
             </View>
+
+            <TouchableOpacity
+              style={styles.tipToggleBtn}
+              onPress={() => setTradVesselTipExpanded((v) => !v)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.tipToggleText}>
+                🫙 용기 {vesselInfo.selectedCapacityL}L · 투입 {vesselInfo.fillRatioPct}% / 여유{' '}
+                {vesselInfo.headroomPct}% {tradVesselTipExpanded ? '▲' : '▼'}
+              </Text>
+            </TouchableOpacity>
+
+            {tradVesselTipExpanded && (
+              <View style={styles.tipContentBox}>
+                <View style={styles.vesselHeaderRow}>
+                  <Text style={styles.vesselTitle}>용기 선택 (80% 자동 기준)</Text>
+                  <Text style={styles.vesselPctBadge}>자동 {vesselInfo.autoCapacityL}L</Text>
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.vesselChipScroll}
+                >
+                  {VESSEL_SIZES_L.map((size) => {
+                    const selected = vesselCapacityL === size;
+                    return (
+                      <TouchableOpacity
+                        key={size}
+                        style={[styles.vesselChipBtn, selected && styles.vesselChipBtnActive]}
+                        onPress={() => {
+                          setVesselCapacityL(size);
+                          setVesselManualOverride(true);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.vesselChipText,
+                            selected && styles.vesselChipTextActive,
+                          ]}
+                        >
+                          {size}L
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.gaugeTrack}>
+                  <View
+                    style={[
+                      styles.gaugeFill,
+                      { width: `${vesselInfo.barWidthPct}%` },
+                      vesselInfo.isOver100
+                        ? styles.gaugeDanger
+                        : vesselInfo.isNearLimit
+                        ? styles.gaugeWarn
+                        : styles.gaugeSafe,
+                    ]}
+                  />
+                </View>
+
+                <Text style={styles.vesselSummaryText}>
+                  누적 투입 약 {vesselInfo.cumulativeVolumeL}L / 용기 {vesselInfo.selectedCapacityL}L
+                  (여유 {vesselInfo.headroomL}L)
+                </Text>
+                <Text
+                  style={[
+                    styles.vesselWarningText,
+                    vesselInfo.isOver100
+                      ? styles.warnDangerText
+                      : vesselInfo.isNearLimit
+                      ? styles.warnAmberText
+                      : styles.warnSafeText,
+                  ]}
+                >
+                  {vesselInfo.warningText}
+                </Text>
+              </View>
+            )}
           </View>
 
           <View style={styles.formCard}>
@@ -1920,76 +2078,73 @@ export default function App() {
               </View>
             </View>
 
+            {/* 기존 용기 카드 자리: 날짜별 발효·숙성 사진 저장 */}
             <View style={styles.vesselCard}>
               <View style={styles.vesselHeaderRow}>
-                <Text style={styles.vesselTitle}>🫙 용기 용량 및 여유공간</Text>
-                <Text style={styles.vesselPctBadge}>
-                  투입 {vesselInfo.fillRatioPct}% · 여유 {vesselInfo.headroomPct}%
+                <Text style={styles.vesselTitle}>📷 날짜별 사진 기록</Text>
+                <Text style={styles.vesselPctBadge}>{sortedBrewPhotos.length}장</Text>
+              </View>
+
+              <View style={styles.photoActionRow}>
+                <TouchableOpacity
+                  style={styles.photoActionBtn}
+                  onPress={() => handlePickBrewPhoto('library')}
+                >
+                  <Text style={styles.photoActionText}>🖼️ 갤러리 추가</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.photoActionBtn}
+                  onPress={() => handlePickBrewPhoto('camera')}
+                >
+                  <Text style={styles.photoActionText}>📸 사진 촬영</Text>
+                </TouchableOpacity>
+              </View>
+
+              {sortedBrewPhotos.length === 0 ? (
+                <Text style={styles.photoEmptyText}>
+                  밑술·덧술·숙성 과정 사진을 날짜별로 저장해 두세요.
                 </Text>
-              </View>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.vesselChipScroll}
-              >
-                {VESSEL_SIZES_L.map((size) => {
-                  const selected = vesselCapacityL === size;
-                  return (
-                    <TouchableOpacity
-                      key={size}
-                      style={[styles.vesselChipBtn, selected && styles.vesselChipBtnActive]}
-                      onPress={() => {
-                        setVesselCapacityL(size);
-                        setVesselManualOverride(true);
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.vesselChipText,
-                          selected && styles.vesselChipTextActive,
-                        ]}
+              ) : (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.photoStrip}
+                >
+                  {sortedBrewPhotos.map((photo) => (
+                    <View key={photo.id} style={styles.photoCard}>
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => setPreviewPhoto(photo)}
                       >
-                        {size}L
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              <View style={styles.gaugeTrack}>
-                <View
-                  style={[
-                    styles.gaugeFill,
-                    { width: `${vesselInfo.barWidthPct}%` },
-                    vesselInfo.isOver100
-                      ? styles.gaugeDanger
-                      : vesselInfo.isNearLimit
-                      ? styles.gaugeWarn
-                      : styles.gaugeSafe,
-                  ]}
-                />
-              </View>
-
-              <Text style={styles.vesselSummaryText}>
-                누적 투입 약 {vesselInfo.cumulativeVolumeL}L / 용기 {vesselInfo.selectedCapacityL}L
-                (여유 {vesselInfo.headroomL}L)
-              </Text>
-              <Text
-                style={[
-                  styles.vesselWarningText,
-                  vesselInfo.isOver100
-                    ? styles.warnDangerText
-                    : vesselInfo.isNearLimit
-                    ? styles.warnAmberText
-                    : styles.warnSafeText,
-                ]}
-              >
-                {vesselInfo.warningText}
-              </Text>
-              <Text style={styles.vesselNote}>
-                * 80% 기준 자동 선택되며(3·4·5·8·10·15·20L), 거르기·덜어내기·용기 이동 후 실제 잔량과 다를 수 있습니다.
-              </Text>
+                        <Image source={{ uri: photo.uri }} style={styles.photoThumb} />
+                      </TouchableOpacity>
+                      <View style={styles.photoMetaRow}>
+                        <TouchableOpacity
+                          onPress={() =>
+                            openCalendarForTarget({ mode: 'photo_entry', photoId: photo.id }, photo.date)
+                          }
+                        >
+                          <Text style={styles.photoDateText}>📅 {photo.date}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => handleDeleteBrewPhoto(photo.id)}>
+                          <Text style={styles.photoDelText}>✕</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <TextInput
+                        style={styles.photoNoteInput}
+                        value={photo.note || ''}
+                        onChangeText={(val) =>
+                          setBrewPhotos((prev) =>
+                            prev.map((p) => (p.id === photo.id ? { ...p, note: val } : p))
+                          )
+                        }
+                        placeholder="메모 (예: 기포 활성)"
+                        placeholderTextColor="#9CA3AF"
+                      />
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
             </View>
 
             <TouchableOpacity style={styles.saveButton} onPress={handleSaveTraditionalJournal}>
@@ -2040,6 +2195,37 @@ export default function App() {
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* 사진 확대 보기 모달 */}
+      <Modal
+        visible={!!previewPhoto}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewPhoto(null)}
+      >
+        <View style={styles.modalCenterOverlay}>
+          <View style={styles.photoPreviewCard}>
+            {previewPhoto && (
+              <>
+                <View style={styles.recipeDetailHeader}>
+                  <Text style={styles.recipeDetailTitle}>📅 {previewPhoto.date}</Text>
+                  <TouchableOpacity onPress={() => setPreviewPhoto(null)}>
+                    <Text style={styles.recipeCloseText}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+                <Image
+                  source={{ uri: previewPhoto.uri }}
+                  style={styles.photoPreviewImage}
+                  resizeMode="contain"
+                />
+                {previewPhoto.note ? (
+                  <Text style={styles.photoPreviewNote}>{previewPhoto.note}</Text>
+                ) : null}
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       {/* 과일 레시피 선택 그리드 */}
       <Modal
@@ -2162,9 +2348,8 @@ export default function App() {
             <ScrollView style={{ marginVertical: 12 }}>
               <Text style={styles.recipeSummaryText}>
                 • 단양주: 밑술만 빚어 발효 (덧술 없음){'\n'}• 이양주: 밑술 + 덧술 1회{'\n'}• 삼양주:
-                밑술 + 덧술 2회{'\n'}• 입국(단일균주): 깔끔·화사한 향{'\n'}• 누룩(야생균주):
-                구수·묵직한 복합미{'\n'}• 곡대비 물/누룩 비율표와 80% 기준 용기(3·4·5·8·10·15·20L)는
-                하단에서 실시간 계산됩니다.
+                밑술 + 덧술 2회{'\n'}• 상단 카드의 용기(3·4·5·8·10·15·20L)는 80% 기준 자동
+                선택됩니다.{'\n'}• 하단 사진 기록에서 날짜별 발효·숙성 사진을 저장할 수 있습니다.
               </Text>
             </ScrollView>
             <TouchableOpacity
@@ -2324,6 +2509,7 @@ export default function App() {
                   const numTag = getTradNumberTag(item.title, idx);
                   const hasHarvestDate = Boolean(item.harvestDate && item.harvestDate.trim());
                   const itemVessel = computeVesselInfo(item, item.vesselCapacityL);
+                  const photoCount = item.photos?.length || 0;
                   return (
                     <View key={item.id} style={styles.journalCard}>
                       <View style={styles.journalSummaryRow}>
@@ -2371,18 +2557,9 @@ export default function App() {
                         >
                           <View style={styles.stageBadgeRow}>
                             {renderFermentationStatus(hasHarvestDate, true)}
-                            {(itemVessel.isOver100 || itemVessel.isNearLimit) && (
-                              <Text
-                                style={[
-                                  styles.vesselMiniTag,
-                                  itemVessel.isOver100 ? styles.warnDangerText : styles.warnAmberText,
-                                ]}
-                              >
-                                {itemVessel.isOver100
-                                  ? `용량초과 ${itemVessel.autoCapacityL}L`
-                                  : `자동 ${itemVessel.selectedCapacityL}L`}
-                              </Text>
-                            )}
+                            <Text style={styles.vesselMiniTag}>
+                              {itemVessel.selectedCapacityL}L · 사진 {photoCount}장
+                            </Text>
                           </View>
 
                           <Text style={styles.journalDetailLine}>
@@ -2422,11 +2599,6 @@ export default function App() {
                               • 숙성 {getDPlusLabel(item.harvestDate, currentDateNow)}
                             </Text>
                           ) : null}
-
-                          <Text style={styles.journalDetailLine}>
-                            • 용기: {itemVessel.selectedCapacityL}L (투입 {itemVessel.fillRatioPct}% /
-                            여유 {itemVessel.headroomPct}%)
-                          </Text>
 
                           <Text style={styles.journalDetailLine}>
                             • 체크: 밑술거름 {item.filterBase ? '✓' : '✕'} / 법제{' '}
@@ -3090,20 +3262,23 @@ export default function App() {
                         ]}
                       />
                     </View>
-                    <Text
-                      style={[
-                        styles.vesselWarningText,
-                        { marginTop: 5 },
-                        popupVesselInfo.isOver100
-                          ? styles.warnDangerText
-                          : popupVesselInfo.isNearLimit
-                          ? styles.warnAmberText
-                          : styles.warnSafeText,
-                      ]}
-                    >
-                      {popupVesselInfo.warningText}
-                    </Text>
                   </View>
+
+                  {(editingTradDraft.photos?.length || 0) > 0 && (
+                    <View style={styles.popupRatioBox}>
+                      <Text style={styles.popupRatioTitle}>
+                        저장된 사진 ({editingTradDraft.photos?.length}장)
+                      </Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                        {editingTradDraft.photos?.map((p) => (
+                          <TouchableOpacity key={p.id} onPress={() => setPreviewPhoto(p)}>
+                            <Image source={{ uri: p.uri }} style={styles.popupPhotoThumb} />
+                            <Text style={styles.popupPhotoDate}>{p.date}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
                 </View>
               ) : recipePopup?.kind === 'damgeum' ? (
                 <View>
@@ -3211,7 +3386,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
   },
-  tipToggleText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  tipToggleText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
   tipContentBox: { marginTop: 10, backgroundColor: '#FFFFFF', borderRadius: 10, padding: 14 },
   tipSectionTitle: { fontSize: 14, fontWeight: '700', color: '#2E5A36', marginBottom: 4 },
   tipSectionText: { fontSize: 13.5, color: '#333333', lineHeight: 20 },
@@ -3465,7 +3640,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#CBD5C0',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FAFBF9',
   },
   vesselChipBtnActive: {
     backgroundColor: '#2E5A36',
@@ -3497,7 +3672,58 @@ const styles = StyleSheet.create({
   warnSafeText: { color: '#2E5A36' },
   warnAmberText: { color: '#B45309' },
   warnDangerText: { color: '#B91C1C' },
-  vesselNote: { fontSize: 11, color: '#6B7280', marginTop: 4 },
+  photoActionRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  photoActionBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+  },
+  photoActionText: { fontSize: 13, fontWeight: '700', color: '#2E5A36' },
+  photoEmptyText: { fontSize: 12, color: '#6B7280', paddingVertical: 6 },
+  photoStrip: { gap: 8, paddingRight: 4 },
+  photoCard: {
+    width: 148,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#DCE3D7',
+    backgroundColor: '#FFFFFF',
+    padding: 6,
+  },
+  photoThumb: { width: '100%', height: 104, borderRadius: 8, backgroundColor: '#EEF2EC' },
+  photoMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 5,
+  },
+  photoDateText: { fontSize: 11.5, fontWeight: '700', color: '#2E5A36' },
+  photoDelText: { fontSize: 12, fontWeight: '800', color: '#B91C1C', paddingHorizontal: 4 },
+  photoNoteInput: {
+    marginTop: 4,
+    borderWidth: 1,
+    borderColor: '#E5E8E0',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    fontSize: 11.5,
+    color: '#222222',
+    backgroundColor: '#FAFBF9',
+  },
+  photoPreviewCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+  },
+  photoPreviewImage: { width: '100%', height: 320, borderRadius: 10, marginVertical: 10 },
+  photoPreviewNote: { fontSize: 13.5, color: '#374151', fontWeight: '600' },
+  popupPhotoThumb: { width: 84, height: 84, borderRadius: 8, backgroundColor: '#EEF2EC' },
+  popupPhotoDate: { fontSize: 10, color: '#4B5563', textAlign: 'center', marginTop: 2 },
   saveButton: {
     marginTop: 18,
     backgroundColor: '#2E5A36',
@@ -3883,7 +4109,7 @@ const styles = StyleSheet.create({
     marginBottom: 5,
     gap: 6,
   },
-  vesselMiniTag: { fontSize: 11, fontWeight: '800' },
+  vesselMiniTag: { fontSize: 11, fontWeight: '800', color: '#2E5A36' },
   journalDetailLine: { fontSize: 12.5, color: '#333333', marginBottom: 3 },
   harvestLineRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
   inlineCalendarBtn: { marginBottom: 3, paddingHorizontal: 3 },
