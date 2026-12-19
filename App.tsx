@@ -906,33 +906,39 @@ export default function App() {
 
   const handlePickBrewPhoto = async (source: 'library' | 'camera') => {
     try {
-      if (source === 'camera') {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) {
-          Alert.alert('카메라 권한 필요', '설정에서 카메라 권한을 허용해 주세요.');
-          return;
-        }
-      } else {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) {
-          Alert.alert('갤러리 권한 필요', '설정에서 사진 접근 권한을 허용해 주세요.');
-          return;
-        }
+      const perm =
+        source === 'camera'
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!perm.granted) {
+        Alert.alert(
+          source === 'camera' ? '카메라 권한 필요' : '갤러리 권한 필요',
+          '휴대폰 설정 > 앱 > 권한에서 허용해 주세요.'
+        );
+        return;
       }
 
-      const mediaTypes = ImagePicker.MediaTypeOptions.Images;
+      const pickerAny = ImagePicker as unknown as {
+        MediaType?: { Images?: unknown };
+        MediaTypeOptions?: { Images?: unknown };
+      };
+      const mediaTypes = (pickerAny.MediaType?.Images ??
+        pickerAny.MediaTypeOptions?.Images) as ImagePicker.MediaType[];
+
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes,
+        quality: 0.8,
+        allowsEditing: false,
+      };
+
       const result =
         source === 'camera'
-          ? await ImagePicker.launchCameraAsync({
-              mediaTypes,
-              quality: 0.8,
-            })
-          : await ImagePicker.launchImageLibraryAsync({
-              mediaTypes,
-              quality: 0.8,
-            });
+          ? await ImagePicker.launchCameraAsync(options)
+          : await ImagePicker.launchImageLibraryAsync(options);
 
       if (result.canceled || !result.assets?.length) return;
+
       const asset = result.assets[0];
       const newPhoto: BrewPhotoEntry = {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -941,8 +947,10 @@ export default function App() {
         note: '',
       };
       setBrewPhotos((prev) => [newPhoto, ...prev]);
-    } catch (e) {
-      Alert.alert('사진 추가 실패', '사진을 불러오는 중 오류가 발생했습니다.');
+    } catch (e: unknown) {
+      const detail =
+        e instanceof Error ? e.message : typeof e === 'string' ? e : '알 수 없는 오류';
+      Alert.alert('사진 추가 실패', `원인: ${detail}`);
     }
   };
 
@@ -2079,7 +2087,6 @@ export default function App() {
               </View>
             </View>
 
-            {/* 기존 용기 카드 자리: 날짜별 발효·숙성 사진 저장 */}
             <View style={styles.vesselCard}>
               <View style={styles.vesselHeaderRow}>
                 <Text style={styles.vesselTitle}>📷 날짜별 사진 기록</Text>
@@ -2197,7 +2204,6 @@ export default function App() {
         </TouchableOpacity>
       </View>
 
-      {/* 사진 확대 보기 모달 */}
       <Modal
         visible={!!previewPhoto}
         transparent
@@ -2228,7 +2234,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 과일 레시피 선택 그리드 */}
       <Modal
         visible={recipePickerVisible}
         transparent
@@ -2273,7 +2278,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 과일 레시피 상세 모달 */}
       <Modal
         visible={!!selectedRecipeFruit}
         transparent
@@ -2331,7 +2335,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 전통주 레시피 모달 */}
       <Modal
         visible={tradRecipeModalVisible}
         transparent
@@ -2363,7 +2366,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 달력 모달 */}
       <Modal
         visible={!!calendarTarget}
         transparent
@@ -2435,7 +2437,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 메모 모달 */}
       <Modal
         visible={memoModalVisible}
         transparent
@@ -2468,7 +2469,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 좌측 메뉴 */}
       <Modal
         visible={menuOpen}
         transparent
@@ -2776,7 +2776,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* 저장한 레시피 폼 팝업 */}
       <Modal
         visible={!!recipePopup}
         transparent
