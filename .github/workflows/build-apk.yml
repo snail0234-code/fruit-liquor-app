@@ -32,7 +32,9 @@ jobs:
         run: npm install -g eas-cli
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          npm install
+          npx expo install expo-image-picker@~16.0.0 -- --no-audit --no-fund
 
       - name: Build Android APK locally on GitHub runner
         env:
