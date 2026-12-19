@@ -17,8 +17,22 @@
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#FAF7F0"
       },
-      "package": "com.gyubo.fruitliquor"
+      "package": "com.gyubo.fruitliquor",
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "READ_EXTERNAL_STORAGE"
+      ]
     },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "발효 및 숙성 기록 사진을 선택하기 위해 갤러리 접근 권한이 필요합니다.",
+          "cameraPermission": "발효 및 숙성 기록 사진을 촬영하기 위해 카메라 권한이 필요합니다."
+        }
+      ]
+    ],
     "extra": {
       "eas": {
         "projectId": "546c14ea-25d5-4066-9590-6c3a136c1850"
