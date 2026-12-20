@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -139,6 +139,11 @@ type RecipePopupState =
 const STORAGE_KEY = '@fruit_liquor_journal_v2';
 const TRAD_STORAGE_KEY = '@traditional_liquor_journal_v1';
 const LEGACY_KEYS = ['@fruit_liquor_journal_v1', '@fruit_liquor_journal'];
+const DRAFT_KEYS = [
+  '@fruit_liquor_draft_v1',
+  '@traditional_liquor_draft_v1',
+  '@liquor_calc_draft',
+];
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 
 const FRUIT_IMAGES: Record<string, ImageSourcePropType> = {
@@ -712,6 +717,49 @@ export default function App() {
   const calcScrollRef = useRef<ScrollView>(null);
   const tradScrollRef = useRef<ScrollView>(null);
 
+  const resetCalculatorDraft = useCallback(() => {
+    setSelectedFruit(null);
+    setFruitDropdownOpen(false);
+    setFruitKg('');
+    setLiquorL('');
+    setBaseAbv('');
+    setSugarKg('0');
+    setBrewDate(getTodayString());
+    setTipExpanded(false);
+  }, []);
+
+  const resetTraditionalDraft = useCallback(() => {
+    const today = getTodayString();
+    setTradBrewType('이양주');
+    setTradNuruk('');
+    setTradNurukG('');
+    setBaseRiceType('맵쌀');
+    setBaseProcessMethod('죽');
+    setBaseRiceKg('');
+    setBaseWaterL('');
+    setBaseDate(today);
+    setHarvestDate('');
+    setDeotsul1({
+      riceType: '찹쌀',
+      riceKg: '',
+      waterL: '',
+      date: addDays(today, 2),
+      processMethod: '고두밥',
+    });
+    setDeotsul2({
+      riceType: '찹쌀',
+      riceKg: '',
+      waterL: '',
+      date: addDays(today, 4),
+      processMethod: '고두밥',
+    });
+    setFilterBase(false);
+    setBeopje(false);
+    setVesselCapacityL(3);
+    setVesselManualOverride(false);
+    setTradVesselTipExpanded(false);
+  }, []);
+
   const activeDeotsuls = useMemo(() => {
     if (tradBrewType === '단양주') return [];
     if (tradBrewType === '이양주') return [deotsul1];
@@ -754,7 +802,12 @@ export default function App() {
     } else {
       setVesselCapacityL(baseVesselCalc.autoCapacityL);
     }
-  }, [baseVesselCalc.cumulativeVolumeL, baseVesselCalc.autoCapacityL, vesselManualOverride, vesselCapacityL]);
+  }, [
+    baseVesselCalc.cumulativeVolumeL,
+    baseVesselCalc.autoCapacityL,
+    vesselManualOverride,
+    vesselCapacityL,
+  ]);
 
   const vesselInfo = useMemo(
     () =>
@@ -771,15 +824,31 @@ export default function App() {
   );
 
   useEffect(() => {
+    let prevState: AppStateStatus = AppState.currentState;
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
-      if (nextAppState === 'active') {
+      if (
+        (prevState === 'background' || prevState === 'inactive') &&
+        nextAppState === 'active'
+      ) {
         setCurrentDateNow(new Date());
+        if (!menuOpen && !recipePopup && !memoModalVisible && !calendarTarget) {
+          resetCalculatorDraft();
+          resetTraditionalDraft();
+        }
       }
+      prevState = nextAppState;
     };
 
     const appStateSub = AppState.addEventListener('change', handleAppStateChange);
     return () => appStateSub.remove();
-  }, []);
+  }, [
+    menuOpen,
+    recipePopup,
+    memoModalVisible,
+    calendarTarget,
+    resetCalculatorDraft,
+    resetTraditionalDraft,
+  ]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -788,6 +857,8 @@ export default function App() {
       Keyboard.dismiss();
       const now = Date.now();
       if (now - lastBackPressedRef.current < 2000) {
+        resetCalculatorDraft();
+        resetTraditionalDraft();
         BackHandler.exitApp();
         return true;
       }
@@ -798,12 +869,16 @@ export default function App() {
 
     const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => subscription.remove();
-  }, []);
+  }, [resetCalculatorDraft, resetTraditionalDraft]);
 
   useEffect(() => {
     const initAppData = async () => {
       try {
         setCurrentDateNow(new Date());
+        resetCalculatorDraft();
+        resetTraditionalDraft();
+
+        await AsyncStorage.multiRemove(DRAFT_KEYS);
         await registerForNotificationsAsync();
 
         const currentSaved = await AsyncStorage.getItem(STORAGE_KEY);
@@ -863,7 +938,7 @@ export default function App() {
       }
     };
     initAppData();
-  }, []);
+  }, [resetCalculatorDraft, resetTraditionalDraft]);
 
   const handlePickPopupPhoto = async (source: 'library' | 'camera') => {
     try {
@@ -1463,7 +1538,9 @@ export default function App() {
   const calendarCaptionText = useMemo(() => {
     if (!calendarTarget) return '날짜 선택';
     if (calendarTarget.mode === 'harvest') return `${calendarTarget.liquorName} · 과일 건지는 날 변경`;
-    if (calendarTarget.mode === 'trad_harvest_journal') return `${calendarTarget.title} · 채주 날짜 변경`;
+    if (calendarTarget.mode === 'trad_harvest_journal') {
+      return `${calendarTarget.title} · 채주 날짜 변경`;
+    }
     if (calendarTarget.mode === 'trad_deotsul_journal') {
       return `${calendarTarget.title} · 덧술 ${calendarTarget.index + 1} 날짜 변경`;
     }
