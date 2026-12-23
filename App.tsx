@@ -578,20 +578,37 @@ const getAutoVesselCapacityL = (cumulativeVolumeL: number): number => {
   return matched ?? VESSEL_SIZES_L[VESSEL_SIZES_L.length - 1];
 };
 
+const getRiceBulkFactor = (method?: ProcessMethodType): number => {
+  switch (method) {
+    case '죽':
+      return 0.7;
+    case '범벅':
+      return 0.9;
+    case '백설기':
+    case '구멍떡':
+      return 1.15;
+    case '고두밥':
+    default:
+      return 1.25;
+  }
+};
+
 const computeVesselInfo = (
   entry: {
     baseRiceKg: string;
     baseWaterL: string;
     nurukG: string;
+    baseProcessMethod?: ProcessMethodType;
     deotsuls: DeotsulInput[];
   },
   overrideCapacityL?: number
 ) => {
-  const baseRiceL = (parseFloat(entry.baseRiceKg) || 0) * 1.25;
+  const baseRiceFactor = getRiceBulkFactor(entry.baseProcessMethod);
+  const baseRiceL = (parseFloat(entry.baseRiceKg) || 0) * baseRiceFactor;
   const baseWaterL = parseFloat(entry.baseWaterL) || 0;
   const nurukL = (parseFloat(entry.nurukG) || 0) * 0.0014;
   const deotsulL = (entry.deotsuls || []).reduce((acc, d) => {
-    const rL = (parseFloat(d.riceKg) || 0) * 1.25;
+    const rL = (parseFloat(d.riceKg) || 0) * getRiceBulkFactor(d.processMethod);
     const wL = parseFloat(d.waterL) || 0;
     return acc + rL + wL;
   }, 0);
@@ -794,9 +811,10 @@ export default function App() {
         baseRiceKg,
         baseWaterL,
         nurukG: tradNurukG,
+        baseProcessMethod,
         deotsuls: activeDeotsuls,
       }),
-    [baseRiceKg, baseWaterL, tradNurukG, activeDeotsuls]
+    [baseRiceKg, baseWaterL, tradNurukG, baseProcessMethod, activeDeotsuls]
   );
 
   useEffect(() => {
@@ -822,11 +840,12 @@ export default function App() {
           baseRiceKg,
           baseWaterL,
           nurukG: tradNurukG,
+          baseProcessMethod,
           deotsuls: activeDeotsuls,
         },
         vesselCapacityL
       ),
-    [baseRiceKg, baseWaterL, tradNurukG, activeDeotsuls, vesselCapacityL]
+    [baseRiceKg, baseWaterL, tradNurukG, baseProcessMethod, activeDeotsuls, vesselCapacityL]
   );
 
   useEffect(() => {
@@ -1082,6 +1101,7 @@ export default function App() {
       baseRiceKg: editingTradDraft.baseRiceKg,
       baseWaterL: editingTradDraft.baseWaterL,
       nurukG: editingTradDraft.nurukG,
+      baseProcessMethod: editingTradDraft.baseProcessMethod,
       deotsuls: slicedDeotsuls,
     });
 
