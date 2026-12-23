@@ -670,7 +670,7 @@ const computeVesselInfo = (
 async function registerForNotificationsAsync() {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('harvest-reminder', {
-      name: '담금주 거르는 날 알림',
+      name: '가양주노트 알림',
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#2E5A36',
@@ -1369,7 +1369,7 @@ export default function App() {
     } else {
       const granted = await registerForNotificationsAsync();
       if (!granted) {
-        Alert.alert('알림 권한 필요', '휴대폰 설정에서 담금주 계산기 알림 권한을 허용해 주세요.');
+        Alert.alert('알림 권한 필요', '휴대폰 설정에서 가양주노트 알림 권한을 허용해 주세요.');
         return;
       }
       const newNotifId = await scheduleHarvestNotification(target.liquorName, target.harvestDate);
@@ -1658,7 +1658,7 @@ export default function App() {
           <Text style={styles.menuIcon}>☰</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>
-          {activeTab === 'calculator' ? '담금주 계산기' : '전통주 레시피'}
+          {activeTab === 'calculator' ? '가양주노트 · 담금주' : '가양주노트 · 전통주'}
         </Text>
         <TouchableOpacity
           style={styles.recipeQuickBtn}
