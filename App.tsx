@@ -79,7 +79,8 @@ type RiceType = '맵쌀' | '찹쌀';
 type BrewStageType = '단양주' | '이양주' | '삼양주';
 type ProcessMethodType = '죽' | '범벅' | '백설기' | '구멍떡' | '고두밥';
 
-const PROCESS_METHODS: ProcessMethodType[] = ['죽', '범벅', '백설기', '구멍떡', '고두밥'];
+const BASE_PROCESS_METHODS: ProcessMethodType[] = ['죽', '범벅', '백설기', '구멍떡'];
+const SAMYANG_DEOTSUL1_METHODS: ProcessMethodType[] = ['죽', '범벅', '고두밥'];
 const VESSEL_SIZES_L = [3, 4, 5, 8, 10, 15, 20];
 
 interface DeotsulInput {
@@ -518,7 +519,13 @@ const formatLiters = (val: number): string => {
   return `${rounded}L`;
 };
 
+const normalizeBaseProcessMethod = (method?: ProcessMethodType): ProcessMethodType => {
+  if (method && BASE_PROCESS_METHODS.includes(method)) return method;
+  return '죽';
+};
+
 const buildTradRatioTable = (entry: {
+  brewType?: BrewStageType;
   baseRiceKg: string;
   baseWaterL: string;
   nurukG: string;
@@ -531,7 +538,7 @@ const buildTradRatioTable = (entry: {
   const baseWaterL = parseFloat(entry.baseWaterL) || 0;
   const parsedNurukG = parseFloat(entry.nurukG);
   const baseNurukVal = !isNaN(parsedNurukG) && parsedNurukG > 0 ? parsedNurukG : 0;
-  const baseMethod = entry.baseProcessMethod || '죽';
+  const baseMethod = normalizeBaseProcessMethod(entry.baseProcessMethod);
 
   const rows: Array<{
     step: string;
@@ -552,12 +559,16 @@ const buildTradRatioTable = (entry: {
   (entry.deotsuls || []).forEach((d, idx) => {
     const dGrainG = (parseFloat(d.riceKg) || 0) * 1000;
     const dWaterL = parseFloat(d.waterL) || 0;
+    const methodLabel =
+      idx === 0 && entry.brewType === '삼양주'
+        ? d.processMethod || '고두밥'
+        : '고두밥';
     rows.push({
       step: `덧술 ${idx + 1} (${(d.date || '').slice(5)})`,
       grainG: Math.round(dGrainG),
       waterL: dWaterL > 0 ? Number(dWaterL.toFixed(2)) : null,
       nurukG: null,
-      method: `${d.processMethod || '고두밥'} (${d.riceType})`,
+      method: `${methodLabel} (${d.riceType})`,
     });
   });
 
@@ -595,6 +606,7 @@ const getRiceBulkFactor = (method?: ProcessMethodType): number => {
 
 const computeVesselInfo = (
   entry: {
+    brewType?: BrewStageType;
     baseRiceKg: string;
     baseWaterL: string;
     nurukG: string;
@@ -603,12 +615,16 @@ const computeVesselInfo = (
   },
   overrideCapacityL?: number
 ) => {
-  const baseRiceFactor = getRiceBulkFactor(entry.baseProcessMethod);
+  const baseRiceFactor = getRiceBulkFactor(normalizeBaseProcessMethod(entry.baseProcessMethod));
   const baseRiceL = (parseFloat(entry.baseRiceKg) || 0) * baseRiceFactor;
   const baseWaterL = parseFloat(entry.baseWaterL) || 0;
   const nurukL = (parseFloat(entry.nurukG) || 0) * 0.0014;
-  const deotsulL = (entry.deotsuls || []).reduce((acc, d) => {
-    const rL = (parseFloat(d.riceKg) || 0) * getRiceBulkFactor(d.processMethod);
+  const deotsulL = (entry.deotsuls || []).reduce((acc, d, idx) => {
+    const method =
+      idx === 0 && entry.brewType === '삼양주'
+        ? d.processMethod || '고두밥'
+        : '고두밥';
+    const rL = (parseFloat(d.riceKg) || 0) * getRiceBulkFactor(method);
     const wL = parseFloat(d.waterL) || 0;
     return acc + rL + wL;
   }, 0);
@@ -794,6 +810,7 @@ export default function App() {
   const ratioTableData = useMemo(
     () =>
       buildTradRatioTable({
+        brewType: tradBrewType,
         baseRiceKg,
         baseWaterL,
         nurukG: tradNurukG,
@@ -802,19 +819,36 @@ export default function App() {
         baseProcessMethod,
         deotsuls: activeDeotsuls,
       }),
-    [baseRiceKg, baseWaterL, tradNurukG, baseDate, baseRiceType, baseProcessMethod, activeDeotsuls]
+    [
+      tradBrewType,
+      baseRiceKg,
+      baseWaterL,
+      tradNurukG,
+      baseDate,
+      baseRiceType,
+      baseProcessMethod,
+      activeDeotsuls,
+    ]
   );
 
   const baseVesselCalc = useMemo(
     () =>
       computeVesselInfo({
+        brewType: tradBrewType,
         baseRiceKg,
         baseWaterL,
         nurukG: tradNurukG,
         baseProcessMethod,
         deotsuls: activeDeotsuls,
       }),
-    [baseRiceKg, baseWaterL, tradNurukG, baseProcessMethod, activeDeotsuls]
+    [
+      tradBrewType,
+      baseRiceKg,
+      baseWaterL,
+      tradNurukG,
+      baseProcessMethod,
+      activeDeotsuls,
+    ]
   );
 
   useEffect(() => {
@@ -837,6 +871,7 @@ export default function App() {
     () =>
       computeVesselInfo(
         {
+          brewType: tradBrewType,
           baseRiceKg,
           baseWaterL,
           nurukG: tradNurukG,
@@ -845,7 +880,15 @@ export default function App() {
         },
         vesselCapacityL
       ),
-    [baseRiceKg, baseWaterL, tradNurukG, baseProcessMethod, activeDeotsuls, vesselCapacityL]
+    [
+      tradBrewType,
+      baseRiceKg,
+      baseWaterL,
+      tradNurukG,
+      baseProcessMethod,
+      activeDeotsuls,
+      vesselCapacityL,
+    ]
   );
 
   useEffect(() => {
@@ -939,7 +982,7 @@ export default function App() {
                   ...item,
                   title: item.title || `#${idx + 1}`,
                   liquorName: item.liquorName ?? '',
-                  baseProcessMethod: item.baseProcessMethod || '죽',
+                  baseProcessMethod: normalizeBaseProcessMethod(item.baseProcessMethod),
                   vesselCapacityL: item.vesselCapacityL || autoVessel.autoCapacityL,
                   photos: Array.isArray(item.photos) ? item.photos : [],
                 };
@@ -1036,7 +1079,7 @@ export default function App() {
     const normalizedDeotsuls: DeotsulInput[] = [0, 1].map((idx) => {
       const existing = item.deotsuls?.[idx];
       return existing
-        ? { ...existing }
+        ? { ...existing, processMethod: existing.processMethod || '고두밥' }
         : {
             riceType: '찹쌀',
             riceKg: '0',
@@ -1050,7 +1093,7 @@ export default function App() {
     setEditingTradDraft({
       ...item,
       liquorName: item.liquorName ?? '',
-      baseProcessMethod: item.baseProcessMethod || '죽',
+      baseProcessMethod: normalizeBaseProcessMethod(item.baseProcessMethod),
       vesselCapacityL: item.vesselCapacityL || autoVessel.autoCapacityL,
       photos: Array.isArray(item.photos) ? item.photos : [],
       deotsuls: normalizedDeotsuls,
@@ -1091,17 +1134,24 @@ export default function App() {
         ? 1
         : 2;
 
-    const slicedDeotsuls = (editingTradDraft.deotsuls || []).slice(0, neededCount).map((d) => ({
+    const slicedDeotsuls = (editingTradDraft.deotsuls || []).slice(0, neededCount).map((d, idx) => ({
       ...d,
       riceKg: (d.riceKg || '').trim() || '0',
       waterL: (d.waterL || '').trim() || '0',
+      processMethod:
+        idx === 0 && editingTradDraft.brewType === '삼양주'
+          ? d.processMethod || '고두밥'
+          : '고두밥',
     }));
 
+    const normalizedBaseMethod = normalizeBaseProcessMethod(editingTradDraft.baseProcessMethod);
+
     const autoVessel = computeVesselInfo({
+      brewType: editingTradDraft.brewType,
       baseRiceKg: editingTradDraft.baseRiceKg,
       baseWaterL: editingTradDraft.baseWaterL,
       nurukG: editingTradDraft.nurukG,
-      baseProcessMethod: editingTradDraft.baseProcessMethod,
+      baseProcessMethod: normalizedBaseMethod,
       deotsuls: slicedDeotsuls,
     });
 
@@ -1110,6 +1160,7 @@ export default function App() {
       liquorName: (editingTradDraft.liquorName || '').trim(),
       nuruk: (editingTradDraft.nuruk || '').trim() || '미입력',
       nurukG: (editingTradDraft.nurukG || '').trim() || '0',
+      baseProcessMethod: normalizedBaseMethod,
       baseRiceKg: (editingTradDraft.baseRiceKg || '').trim() || '0',
       baseWaterL: (editingTradDraft.baseWaterL || '').trim() || '0',
       vesselCapacityL: editingTradDraft.vesselCapacityL || autoVessel.autoCapacityL,
@@ -1446,6 +1497,7 @@ export default function App() {
     Keyboard.dismiss();
     const nextNum = tradJournals.length + 1;
     const savedNurukG = tradNurukG.trim() || '0';
+    const normalizedBaseMethod = normalizeBaseProcessMethod(baseProcessMethod);
 
     const newEntry: TraditionalJournalEntry = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1455,12 +1507,16 @@ export default function App() {
       nuruk: tradNuruk.trim() || '미입력',
       nurukG: savedNurukG,
       baseRiceType,
-      baseProcessMethod,
+      baseProcessMethod: normalizedBaseMethod,
       baseRiceKg: baseRiceKg || '0',
       baseWaterL: baseWaterL || '0',
       baseDate,
       harvestDate,
-      deotsuls: activeDeotsuls.map((d) => ({ ...d })),
+      deotsuls: activeDeotsuls.map((d, idx) => ({
+        ...d,
+        processMethod:
+          idx === 0 && tradBrewType === '삼양주' ? d.processMethod || '고두밥' : '고두밥',
+      })),
       filterBase,
       beopje,
       vesselCapacityL,
@@ -1989,8 +2045,8 @@ export default function App() {
               </View>
 
               <View style={styles.processMethodRow}>
-                {PROCESS_METHODS.map((method) => {
-                  const active = baseProcessMethod === method;
+                {BASE_PROCESS_METHODS.map((method) => {
+                  const active = normalizeBaseProcessMethod(baseProcessMethod) === method;
                   return (
                     <TouchableOpacity
                       key={method}
@@ -2079,6 +2135,28 @@ export default function App() {
                   />
                   <Text style={styles.unitText}>L</Text>
                 </View>
+
+                {idx === 0 && tradBrewType === '삼양주' && (
+                  <View style={styles.processMethodRow}>
+                    {SAMYANG_DEOTSUL1_METHODS.map((method) => {
+                      const active = (d.processMethod || '고두밥') === method;
+                      return (
+                        <TouchableOpacity
+                          key={method}
+                          style={[styles.processChipBtn, active && styles.checkBoxBtnActive]}
+                          onPress={() => setDeotsul1((p) => ({ ...p, processMethod: method }))}
+                        >
+                          <Text
+                            style={[styles.processChipText, active && styles.checkBoxTextActive]}
+                            numberOfLines={1}
+                          >
+                            {active ? `☑${method}` : `☐${method}`}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
 
                 <Text style={styles.subLabel}>덧술 {idx + 1} 날짜</Text>
                 <View style={styles.dateRow}>
@@ -2593,8 +2671,9 @@ export default function App() {
                             • 누룩: {item.nuruk} ({ratio.totalNurukG}g)
                           </Text>
                           <Text style={styles.journalDetailLine}>
-                            • 밑술: {item.baseProcessMethod || '죽'} · {item.baseRiceType}{' '}
-                            {item.baseRiceKg}kg / 물 {item.baseWaterL}L ({item.baseDate})
+                            • 밑술: {normalizeBaseProcessMethod(item.baseProcessMethod)} ·{' '}
+                            {item.baseRiceType} {item.baseRiceKg}kg / 물 {item.baseWaterL}L (
+                            {item.baseDate})
                           </Text>
 
                           {Array.from({ length: deotsulCount }).map((_, dIdx) => {
@@ -2990,8 +3069,9 @@ export default function App() {
                     </View>
 
                     <View style={styles.popupProcessRow}>
-                      {PROCESS_METHODS.map((method) => {
-                        const active = (editingTradDraft.baseProcessMethod || '죽') === method;
+                      {BASE_PROCESS_METHODS.map((method) => {
+                        const active =
+                          normalizeBaseProcessMethod(editingTradDraft.baseProcessMethod) === method;
                         return (
                           <TouchableOpacity
                             key={method}
@@ -3129,6 +3209,38 @@ export default function App() {
                             </TouchableOpacity>
                           </View>
                         </View>
+
+                        {i === 0 && editingTradDraft.brewType === '삼양주' && (
+                          <View style={styles.popupProcessRow}>
+                            {SAMYANG_DEOTSUL1_METHODS.map((method) => {
+                              const active = (d.processMethod || '고두밥') === method;
+                              return (
+                                <TouchableOpacity
+                                  key={method}
+                                  style={[styles.popupProcessChip, active && styles.checkBoxBtnActive]}
+                                  onPress={() =>
+                                    setEditingTradDraft((prev) => {
+                                      if (!prev) return prev;
+                                      const next = [...prev.deotsuls];
+                                      next[i] = { ...next[i], processMethod: method };
+                                      return { ...prev, deotsuls: next };
+                                    })
+                                  }
+                                >
+                                  <Text
+                                    style={[
+                                      styles.popupProcessText,
+                                      active && styles.checkBoxTextActive,
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {active ? `☑${method}` : `☐${method}`}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        )}
                       </View>
                     ))}
 
@@ -3474,19 +3586,19 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#222222',
   },
-  processMethodRow: { flexDirection: 'row', gap: 4, marginTop: 10 },
+  processMethodRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
   processChipBtn: {
     flex: 1,
-    paddingVertical: 7,
-    paddingHorizontal: 2,
-    borderRadius: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 4,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: '#CBD5C0',
     backgroundColor: '#FAFBF9',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  processChipText: { fontSize: 11, fontWeight: '700', color: '#4B5563' },
+  processChipText: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
   dropdownButton: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -3802,19 +3914,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   popupClearBtnText: { fontSize: 12, fontWeight: '700', color: '#374151' },
-  popupProcessRow: { flexDirection: 'row', gap: 3, marginTop: 7 },
+  popupProcessRow: { flexDirection: 'row', gap: 5, marginTop: 7 },
   popupProcessChip: {
     flex: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 2,
-    borderRadius: 7,
+    paddingVertical: 6,
+    paddingHorizontal: 3,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#CBD5C0',
     backgroundColor: '#FAFBF9',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  popupProcessText: { fontSize: 10, fontWeight: '700', color: '#4B5563' },
+  popupProcessText: { fontSize: 11, fontWeight: '700', color: '#4B5563' },
   popupRatioBox: {
     marginTop: 7,
     borderWidth: 1,
