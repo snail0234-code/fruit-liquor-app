@@ -513,6 +513,11 @@ const getBottleRecommendation = (
   return { totalFillL: rawTotalL.toFixed(2), recommendation };
 };
 
+const formatLiters = (val: number): string => {
+  const rounded = Number(val.toFixed(2));
+  return `${rounded}L`;
+};
+
 const buildTradRatioTable = (entry: {
   baseRiceKg: string;
   baseWaterL: string;
@@ -523,7 +528,7 @@ const buildTradRatioTable = (entry: {
   deotsuls: DeotsulInput[];
 }) => {
   const baseRiceG = (parseFloat(entry.baseRiceKg) || 0) * 1000;
-  const baseWaterG = (parseFloat(entry.baseWaterL) || 0) * 1000;
+  const baseWaterL = parseFloat(entry.baseWaterL) || 0;
   const parsedNurukG = parseFloat(entry.nurukG);
   const baseNurukVal = !isNaN(parsedNurukG) && parsedNurukG > 0 ? parsedNurukG : 0;
   const baseMethod = entry.baseProcessMethod || '죽';
@@ -531,14 +536,14 @@ const buildTradRatioTable = (entry: {
   const rows: Array<{
     step: string;
     grainG: number;
-    waterG: number | null;
+    waterL: number | null;
     nurukG: number | null;
     method: string;
   }> = [
     {
       step: `밑술 (${(entry.baseDate || '').slice(5)})`,
       grainG: Math.round(baseRiceG),
-      waterG: Math.round(baseWaterG),
+      waterL: Number(baseWaterL.toFixed(2)),
       nurukG: Math.round(baseNurukVal),
       method: `${baseMethod} (${entry.baseRiceType})`,
     },
@@ -546,24 +551,25 @@ const buildTradRatioTable = (entry: {
 
   (entry.deotsuls || []).forEach((d, idx) => {
     const dGrainG = (parseFloat(d.riceKg) || 0) * 1000;
-    const dWaterG = (parseFloat(d.waterL) || 0) * 1000;
+    const dWaterL = parseFloat(d.waterL) || 0;
     rows.push({
       step: `덧술 ${idx + 1} (${(d.date || '').slice(5)})`,
       grainG: Math.round(dGrainG),
-      waterG: dWaterG > 0 ? Math.round(dWaterG) : null,
+      waterL: dWaterL > 0 ? Number(dWaterL.toFixed(2)) : null,
       nurukG: null,
       method: `${d.processMethod || '고두밥'} (${d.riceType})`,
     });
   });
 
   const totalGrainG = rows.reduce((acc, r) => acc + r.grainG, 0);
-  const totalWaterG = rows.reduce((acc, r) => acc + (r.waterG || 0), 0);
+  const totalWaterL = rows.reduce((acc, r) => acc + (r.waterL || 0), 0);
   const totalNurukG = rows.reduce((acc, r) => acc + (r.nurukG || 0), 0);
 
-  const waterRatio = totalGrainG > 0 ? (totalWaterG / totalGrainG).toFixed(2) : '0.00';
+  const totalGrainKg = totalGrainG / 1000;
+  const waterRatio = totalGrainKg > 0 ? (totalWaterL / totalGrainKg).toFixed(2) : '0.00';
   const nurukRatio = totalGrainG > 0 ? (totalNurukG / totalGrainG).toFixed(3) : '0.000';
 
-  return { rows, totalGrainG, totalWaterG, totalNurukG, waterRatio, nurukRatio };
+  return { rows, totalGrainG, totalWaterL, totalNurukG, waterRatio, nurukRatio };
 };
 
 const getAutoVesselCapacityL = (cumulativeVolumeL: number): number => {
@@ -831,24 +837,13 @@ export default function App() {
         nextAppState === 'active'
       ) {
         setCurrentDateNow(new Date());
-        if (!menuOpen && !recipePopup && !memoModalVisible && !calendarTarget) {
-          resetCalculatorDraft();
-          resetTraditionalDraft();
-        }
       }
       prevState = nextAppState;
     };
 
     const appStateSub = AppState.addEventListener('change', handleAppStateChange);
     return () => appStateSub.remove();
-  }, [
-    menuOpen,
-    recipePopup,
-    memoModalVisible,
-    calendarTarget,
-    resetCalculatorDraft,
-    resetTraditionalDraft,
-  ]);
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -859,7 +854,11 @@ export default function App() {
       if (now - lastBackPressedRef.current < 2000) {
         resetCalculatorDraft();
         resetTraditionalDraft();
-        BackHandler.exitApp();
+        AsyncStorage.multiRemove(DRAFT_KEYS)
+          .catch(() => {})
+          .finally(() => {
+            BackHandler.exitApp();
+          });
         return true;
       }
       lastBackPressedRef.current = now;
@@ -875,10 +874,6 @@ export default function App() {
     const initAppData = async () => {
       try {
         setCurrentDateNow(new Date());
-        resetCalculatorDraft();
-        resetTraditionalDraft();
-
-        await AsyncStorage.multiRemove(DRAFT_KEYS);
         await registerForNotificationsAsync();
 
         const currentSaved = await AsyncStorage.getItem(STORAGE_KEY);
@@ -938,7 +933,7 @@ export default function App() {
       }
     };
     initAppData();
-  }, [resetCalculatorDraft, resetTraditionalDraft]);
+  }, []);
 
   const handlePickPopupPhoto = async (source: 'library' | 'camera') => {
     try {
@@ -2131,7 +2126,7 @@ export default function App() {
               <View style={styles.tableHeaderRow}>
                 <Text style={[styles.tableCell, styles.tableHeader, { flex: 1.3 }]}>단계</Text>
                 <Text style={[styles.tableCell, styles.tableHeader]}>곡</Text>
-                <Text style={[styles.tableCell, styles.tableHeader]}>물</Text>
+                <Text style={[styles.tableCell, styles.tableHeader]}>물(L)</Text>
                 <Text style={[styles.tableCell, styles.tableHeader]}>누룩</Text>
                 <Text style={[styles.tableCell, styles.tableHeader, { flex: 1.2 }]}>가공</Text>
               </View>
@@ -2141,7 +2136,7 @@ export default function App() {
                   <Text style={[styles.tableCell, { flex: 1.3 }]}>{row.step}</Text>
                   <Text style={styles.tableCell}>{row.grainG.toLocaleString()}g</Text>
                   <Text style={styles.tableCell}>
-                    {row.waterG !== null ? `${row.waterG.toLocaleString()}g` : '-'}
+                    {row.waterL !== null ? formatLiters(row.waterL) : '-'}
                   </Text>
                   <Text style={styles.tableCell}>
                     {row.nurukG !== null ? `${row.nurukG.toLocaleString()}g` : '-'}
@@ -3164,7 +3159,7 @@ export default function App() {
                         단계
                       </Text>
                       <Text style={[styles.popupTableCell, styles.tableHeader]}>곡</Text>
-                      <Text style={[styles.popupTableCell, styles.tableHeader]}>물</Text>
+                      <Text style={[styles.popupTableCell, styles.tableHeader]}>물(L)</Text>
                       <Text style={[styles.popupTableCell, styles.tableHeader]}>누룩</Text>
                       <Text style={[styles.popupTableCell, styles.tableHeader, { flex: 1.2 }]}>
                         가공
@@ -3175,7 +3170,7 @@ export default function App() {
                         <Text style={[styles.popupTableCell, { flex: 1.3 }]}>{row.step}</Text>
                         <Text style={styles.popupTableCell}>{row.grainG.toLocaleString()}g</Text>
                         <Text style={styles.popupTableCell}>
-                          {row.waterG !== null ? `${row.waterG.toLocaleString()}g` : '-'}
+                          {row.waterL !== null ? formatLiters(row.waterL) : '-'}
                         </Text>
                         <Text style={styles.popupTableCell}>
                           {row.nurukG !== null ? `${row.nurukG.toLocaleString()}g` : '-'}
