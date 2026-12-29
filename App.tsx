@@ -73,6 +73,7 @@ interface JournalEntry {
   memo?: string;
   alarmEnabled?: boolean;
   notificationId?: string;
+  completed?: boolean;
 }
 
 type RiceType = '맵쌀' | '찹쌀';
@@ -101,6 +102,7 @@ interface BrewPhotoEntry {
 interface TraditionalJournalEntry {
   id: string;
   title: string;
+  seqNumber?: number;
   liquorName?: string;
   brewType: BrewStageType;
   nuruk: string;
@@ -117,6 +119,7 @@ interface TraditionalJournalEntry {
   vesselCapacityL?: number;
   photos?: BrewPhotoEntry[];
   memo?: string;
+  completed?: boolean;
 }
 
 type ActiveTab = 'calculator' | 'traditional';
@@ -139,6 +142,7 @@ type RecipePopupState =
 
 const STORAGE_KEY = '@fruit_liquor_journal_v2';
 const TRAD_STORAGE_KEY = '@traditional_liquor_journal_v1';
+const TRAD_SEQ_KEY = '@traditional_liquor_seq_v1';
 const LEGACY_KEYS = ['@fruit_liquor_journal_v1', '@fruit_liquor_journal'];
 const DRAFT_KEYS = [
   '@fruit_liquor_draft_v1',
@@ -472,13 +476,16 @@ const getElapsedDaysLabel = (brewDateStr: string, referenceDate: Date = new Date
   return `담금 예정일 ${Math.abs(diffDays)}일 전`;
 };
 
-const getTradNumberTag = (title?: string, fallbackIndex = 0): string => {
-  const match = (title || '').match(/#\d+/);
+const getTradNumberTag = (item: TraditionalJournalEntry, fallbackIndex = 0): string => {
+  if (typeof item.seqNumber === 'number' && item.seqNumber > 0) {
+    return `#${item.seqNumber}`;
+  }
+  const match = (item.title || '').match(/#\d+/);
   return match ? match[0] : `#${fallbackIndex + 1}`;
 };
 
 const formatTradHeading = (item: TraditionalJournalEntry, fallbackIndex = 0): string => {
-  const tag = getTradNumberTag(item.title, fallbackIndex);
+  const tag = getTradNumberTag(item, fallbackIndex);
   const trimmedName = (item.liquorName || '').trim();
   return trimmedName ? `${tag} ${item.brewType} - ${trimmedName}` : `${tag} ${item.brewType}`;
 };
@@ -737,14 +744,20 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [damgeumSectionExpanded, setDamgeumSectionExpanded] = useState(false);
   const [tradSectionExpanded, setTradSectionExpanded] = useState(false);
+  const [completedSectionExpanded, setCompletedSectionExpanded] = useState(false);
+  const [completedTradExpanded, setCompletedTradExpanded] = useState(true);
+  const [completedDamgeumExpanded, setCompletedDamgeumExpanded] = useState(true);
   const [expandedJournalIds, setExpandedJournalIds] = useState<Record<string, boolean>>({});
   const [expandedTradIds, setExpandedTradIds] = useState<Record<string, boolean>>({});
+  const [expandedCompletedTradIds, setExpandedCompletedTradIds] = useState<Record<string, boolean>>({});
+  const [expandedCompletedDamgeumIds, setExpandedCompletedDamgeumIds] = useState<Record<string, boolean>>({});
 
   const [recipePopup, setRecipePopup] = useState<RecipePopupState>(null);
   const [editingTradDraft, setEditingTradDraft] = useState<TraditionalJournalEntry | null>(null);
 
   const [journals, setJournals] = useState<JournalEntry[]>([]);
   const [tradJournals, setTradJournals] = useState<TraditionalJournalEntry[]>([]);
+  const [tradNextNumber, setTradNextNumber] = useState<number>(1);
 
   const [memoModalVisible, setMemoModalVisible] = useState(false);
   const [editingJournalId, setEditingJournalId] = useState<string | null>(null);
@@ -755,6 +768,23 @@ export default function App() {
   const lastBackPressedRef = useRef<number>(0);
   const calcScrollRef = useRef<ScrollView>(null);
   const tradScrollRef = useRef<ScrollView>(null);
+
+  const activeTradJournals = useMemo(
+    () => tradJournals.filter((item) => !item.completed),
+    [tradJournals]
+  );
+  const completedTradJournals = useMemo(
+    () => tradJournals.filter((item) => !!item.completed),
+    [tradJournals]
+  );
+  const activeDamgeumJournals = useMemo(
+    () => journals.filter((item) => !item.completed),
+    [journals]
+  );
+  const completedDamgeumJournals = useMemo(
+    () => journals.filter((item) => !!item.completed),
+    [journals]
+  );
 
   const resetCalculatorDraft = useCallback(() => {
     setSelectedFruit(null);
@@ -963,6 +993,7 @@ export default function App() {
             typeof item.alarmEnabled === 'boolean'
               ? item.alarmEnabled
               : Boolean(item.notificationId),
+          completed: Boolean(item.completed),
         }));
 
         const sortedList = sortJournalsByBrewDateAsc(normalizedList);
@@ -972,30 +1003,54 @@ export default function App() {
         setJournals(sortedList);
 
         const tradSaved = await AsyncStorage.getItem(TRAD_STORAGE_KEY);
+        let normalizedTrad: TraditionalJournalEntry[] = [];
         if (tradSaved) {
           const parsedTrad: TraditionalJournalEntry[] = JSON.parse(tradSaved);
           if (Array.isArray(parsedTrad)) {
-            setTradJournals(
-              parsedTrad.map((item, idx) => {
-                const autoVessel = computeVesselInfo(item);
-                return {
-                  ...item,
-                  title: item.title || `#${idx + 1}`,
-                  liquorName: item.liquorName ?? '',
-                  baseProcessMethod: normalizeBaseProcessMethod(item.baseProcessMethod),
-                  vesselCapacityL: item.vesselCapacityL || autoVessel.autoCapacityL,
-                  photos: Array.isArray(item.photos) ? item.photos : [],
-                };
-              })
-            );
+            normalizedTrad = parsedTrad.map((item, idx) => {
+              const autoVessel = computeVesselInfo(item);
+              const parsedMatch = (item.title || '').match(/#(\d+)/);
+              const seq =
+                typeof item.seqNumber === 'number' && item.seqNumber > 0
+                  ? item.seqNumber
+                  : parsedMatch
+                  ? parseInt(parsedMatch[1], 10)
+                  : idx + 1;
+              return {
+                ...item,
+                seqNumber: seq,
+                title: `#${seq}`,
+                liquorName: item.liquorName ?? '',
+                baseProcessMethod: normalizeBaseProcessMethod(item.baseProcessMethod),
+                vesselCapacityL: item.vesselCapacityL || autoVessel.autoCapacityL,
+                photos: Array.isArray(item.photos) ? item.photos : [],
+                completed: Boolean(item.completed),
+              };
+            });
+            setTradJournals(normalizedTrad);
           }
         }
+
+        const savedSeqRaw = await AsyncStorage.getItem(TRAD_SEQ_KEY);
+        const maxExistingSeq = normalizedTrad.reduce(
+          (maxVal, item) => Math.max(maxVal, item.seqNumber || 0),
+          0
+        );
+        const parsedSavedSeq = savedSeqRaw ? parseInt(savedSeqRaw, 10) : 0;
+        const nextSeq = Math.max(parsedSavedSeq, maxExistingSeq + 1, 1);
+        setTradNextNumber(nextSeq);
       } catch (e) {
         console.error('숙성일지 불러오기 실패:', e);
       }
     };
     initAppData();
   }, []);
+
+  const persistTradSeq = async (nextSeq: number) => {
+    const safeSeq = Math.max(1, nextSeq);
+    setTradNextNumber(safeSeq);
+    await AsyncStorage.setItem(TRAD_SEQ_KEY, String(safeSeq));
+  };
 
   const handlePickPopupPhoto = async (source: 'library' | 'camera') => {
     try {
@@ -1097,6 +1152,7 @@ export default function App() {
       vesselCapacityL: item.vesselCapacityL || autoVessel.autoCapacityL,
       photos: Array.isArray(item.photos) ? item.photos : [],
       deotsuls: normalizedDeotsuls,
+      completed: Boolean(item.completed),
     });
     setRecipePopup({ kind: 'trad', item });
   };
@@ -1123,51 +1179,53 @@ export default function App() {
     });
   };
 
-  const handleSavePopupTradEdit = async () => {
-    if (!editingTradDraft) return;
-    Keyboard.dismiss();
-
+  const buildCleanedTradEntry = (draft: TraditionalJournalEntry): TraditionalJournalEntry => {
     const neededCount =
-      editingTradDraft.brewType === '단양주'
-        ? 0
-        : editingTradDraft.brewType === '이양주'
-        ? 1
-        : 2;
+      draft.brewType === '단양주' ? 0 : draft.brewType === '이양주' ? 1 : 2;
 
-    const slicedDeotsuls = (editingTradDraft.deotsuls || []).slice(0, neededCount).map((d, idx) => ({
+    const slicedDeotsuls = (draft.deotsuls || []).slice(0, neededCount).map((d, idx) => ({
       ...d,
       riceKg: (d.riceKg || '').trim() || '0',
       waterL: (d.waterL || '').trim() || '0',
       processMethod:
-        idx === 0 && editingTradDraft.brewType === '삼양주'
-          ? d.processMethod || '고두밥'
-          : '고두밥',
+        idx === 0 && draft.brewType === '삼양주' ? d.processMethod || '고두밥' : '고두밥',
     }));
 
-    const normalizedBaseMethod = normalizeBaseProcessMethod(editingTradDraft.baseProcessMethod);
+    const normalizedBaseMethod = normalizeBaseProcessMethod(draft.baseProcessMethod);
 
     const autoVessel = computeVesselInfo({
-      brewType: editingTradDraft.brewType,
-      baseRiceKg: editingTradDraft.baseRiceKg,
-      baseWaterL: editingTradDraft.baseWaterL,
-      nurukG: editingTradDraft.nurukG,
+      brewType: draft.brewType,
+      baseRiceKg: draft.baseRiceKg,
+      baseWaterL: draft.baseWaterL,
+      nurukG: draft.nurukG,
       baseProcessMethod: normalizedBaseMethod,
       deotsuls: slicedDeotsuls,
     });
 
-    const cleanedEntry: TraditionalJournalEntry = {
-      ...editingTradDraft,
-      liquorName: (editingTradDraft.liquorName || '').trim(),
-      nuruk: (editingTradDraft.nuruk || '').trim() || '미입력',
-      nurukG: (editingTradDraft.nurukG || '').trim() || '0',
-      baseProcessMethod: normalizedBaseMethod,
-      baseRiceKg: (editingTradDraft.baseRiceKg || '').trim() || '0',
-      baseWaterL: (editingTradDraft.baseWaterL || '').trim() || '0',
-      vesselCapacityL: editingTradDraft.vesselCapacityL || autoVessel.autoCapacityL,
-      photos: Array.isArray(editingTradDraft.photos) ? editingTradDraft.photos : [],
-      deotsuls: slicedDeotsuls,
-    };
+    const seq = draft.seqNumber || 1;
 
+    return {
+      ...draft,
+      seqNumber: seq,
+      title: `#${seq}`,
+      liquorName: (draft.liquorName || '').trim(),
+      nuruk: (draft.nuruk || '').trim() || '미입력',
+      nurukG: (draft.nurukG || '').trim() || '0',
+      baseProcessMethod: normalizedBaseMethod,
+      baseRiceKg: (draft.baseRiceKg || '').trim() || '0',
+      baseWaterL: (draft.baseWaterL || '').trim() || '0',
+      vesselCapacityL: draft.vesselCapacityL || autoVessel.autoCapacityL,
+      photos: Array.isArray(draft.photos) ? draft.photos : [],
+      deotsuls: slicedDeotsuls,
+      completed: Boolean(draft.completed),
+    };
+  };
+
+  const handleSavePopupTradEdit = async () => {
+    if (!editingTradDraft) return;
+    Keyboard.dismiss();
+
+    const cleanedEntry = buildCleanedTradEntry(editingTradDraft);
     const updated = tradJournals.map((entry) =>
       entry.id === cleanedEntry.id ? cleanedEntry : entry
     );
@@ -1176,6 +1234,66 @@ export default function App() {
     setEditingTradDraft(null);
     setRecipePopup(null);
     Alert.alert('저장 완료', `${formatTradHeading(cleanedEntry)} 내용이 저장되었습니다.`);
+  };
+
+  const handleCompleteFromPopup = async () => {
+    if (!recipePopup) return;
+    Keyboard.dismiss();
+
+    if (recipePopup.kind === 'trad' && editingTradDraft) {
+      const cleanedEntry = buildCleanedTradEntry({ ...editingTradDraft, completed: true });
+      const updated = tradJournals.map((entry) =>
+        entry.id === cleanedEntry.id ? cleanedEntry : entry
+      );
+      setTradJournals(updated);
+      await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
+      setEditingTradDraft(null);
+      setRecipePopup(null);
+      setCompletedSectionExpanded(true);
+      setCompletedTradExpanded(true);
+      Alert.alert('완료 이동', `${formatTradHeading(cleanedEntry)} 항목이 완료 목록으로 이동했습니다.`);
+      return;
+    }
+
+    if (recipePopup.kind === 'damgeum') {
+      const targetId = recipePopup.item.id;
+      if (recipePopup.item.notificationId) {
+        try {
+          await Notifications.cancelScheduledNotificationAsync(recipePopup.item.notificationId);
+        } catch (e) {}
+      }
+      const updated = journals.map((item) =>
+        item.id === targetId
+          ? { ...item, completed: true, alarmEnabled: false, notificationId: undefined }
+          : item
+      );
+      setJournals(updated);
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      setRecipePopup(null);
+      setCompletedSectionExpanded(true);
+      setCompletedDamgeumExpanded(true);
+      Alert.alert('완료 이동', `${recipePopup.item.liquorName} 항목이 완료 목록으로 이동했습니다.`);
+    }
+  };
+
+  const handleRestoreTradFromCompleted = async (item: TraditionalJournalEntry) => {
+    const updated = tradJournals.map((entry) =>
+      entry.id === item.id ? { ...entry, completed: false } : entry
+    );
+    setTradJournals(updated);
+    await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
+    setTradSectionExpanded(true);
+    Alert.alert('복구 완료', `${formatTradHeading(item)} 항목이 전통주 목록으로 복구되었습니다.`);
+  };
+
+  const handleRestoreDamgeumFromCompleted = async (item: JournalEntry) => {
+    const updated = journals.map((entry) =>
+      entry.id === item.id ? { ...entry, completed: false } : entry
+    );
+    setJournals(updated);
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    setDamgeumSectionExpanded(true);
+    Alert.alert('복구 완료', `${item.liquorName} 항목이 담금주 목록으로 복구되었습니다.`);
   };
 
   const calendarDays = useMemo(() => {
@@ -1486,6 +1604,7 @@ export default function App() {
       memo: '',
       alarmEnabled: true,
       notificationId,
+      completed: false,
     };
     const updated = sortJournalsByBrewDateAsc([...journals, newEntry]);
     setJournals(updated);
@@ -1495,13 +1614,14 @@ export default function App() {
 
   const handleSaveTraditionalJournal = async () => {
     Keyboard.dismiss();
-    const nextNum = tradJournals.length + 1;
+    const assignedSeq = tradNextNumber;
     const savedNurukG = tradNurukG.trim() || '0';
     const normalizedBaseMethod = normalizeBaseProcessMethod(baseProcessMethod);
 
     const newEntry: TraditionalJournalEntry = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      title: `#${nextNum}`,
+      title: `#${assignedSeq}`,
+      seqNumber: assignedSeq,
       liquorName: '',
       brewType: tradBrewType,
       nuruk: tradNuruk.trim() || '미입력',
@@ -1522,36 +1642,60 @@ export default function App() {
       vesselCapacityL,
       photos: [],
       memo: '',
+      completed: false,
     };
 
-    const topIsOne = [newEntry, ...tradJournals]
-      .reverse()
-      .map((item, idx) => ({ ...item, title: `#${idx + 1}` }));
-
-    setTradJournals(topIsOne);
-    await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(topIsOne));
+    const updated = [newEntry, ...tradJournals];
+    setTradJournals(updated);
+    await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
+    await persistTradSeq(assignedSeq + 1);
     setTradSectionExpanded(false);
-    Alert.alert('저장 완료', `#1 기록이 저장되었습니다. 메뉴(☰)에서 확인하세요.`);
+    Alert.alert('저장 완료', `#${assignedSeq} 기록이 저장되었습니다. 메뉴(☰)에서 확인하세요.`);
   };
 
+  // 삭제: 기존 번호 유지
   const handleDeleteTradJournal = (item: TraditionalJournalEntry) => {
     const label = formatTradHeading(item);
-    Alert.alert('기록 삭제', `${label} 기록을 삭제할까요?`, [
+    Alert.alert('기록 삭제', `${label} 기록을 삭제할까요? (기존 번호는 유지됩니다)`, [
       { text: '취소', style: 'cancel' },
       {
         text: '삭제',
         style: 'destructive',
         onPress: async () => {
           const filtered = tradJournals.filter((j) => j.id !== item.id);
-          const renumbered = filtered.map((entry, idx) => ({
-            ...entry,
-            title: `#${idx + 1}`,
-          }));
-          setTradJournals(renumbered);
-          await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(renumbered));
+          setTradJournals(filtered);
+          await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(filtered));
         },
       },
     ]);
+  };
+
+  // 초기화: 삭제 후 이후 발급될 번호를 당김
+  const handleResetTradJournalSeq = (item: TraditionalJournalEntry) => {
+    const label = formatTradHeading(item);
+    Alert.alert(
+      '초기화',
+      `${label} 기록을 지우고 이후 만들어지는 번호를 땡길까요?`,
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '초기화',
+          style: 'destructive',
+          onPress: async () => {
+            const filtered = tradJournals.filter((j) => j.id !== item.id);
+            const maxRemainingSeq = filtered.reduce(
+              (maxVal, entry) => Math.max(maxVal, entry.seqNumber || 0),
+              0
+            );
+            const nextPullSeq = Math.max(1, maxRemainingSeq + 1);
+            setTradJournals(filtered);
+            await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(filtered));
+            await persistTradSeq(nextPullSeq);
+            Alert.alert('초기화 완료', `다음 새 기록 번호가 #${nextPullSeq}로 당겨졌습니다.`);
+          },
+        },
+      ]
+    );
   };
 
   const handleDeleteJournal = (item: JournalEntry) => {
@@ -1635,6 +1779,8 @@ export default function App() {
     </Text>
   );
 
+  const completedTotalCount = completedTradJournals.length + completedDamgeumJournals.length;
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#F6F7F4" />
@@ -1649,8 +1795,11 @@ export default function App() {
             setEditingTradDraft(null);
             setTradSectionExpanded(false);
             setDamgeumSectionExpanded(false);
+            setCompletedSectionExpanded(false);
             setExpandedTradIds({});
             setExpandedJournalIds({});
+            setExpandedCompletedTradIds({});
+            setExpandedCompletedDamgeumIds({});
             setMenuOpen(true);
           }}
           activeOpacity={0.7}
@@ -2257,7 +2406,7 @@ export default function App() {
             </View>
 
             <TouchableOpacity style={styles.saveButton} onPress={handleSaveTraditionalJournal}>
-              <Text style={styles.saveButtonText}>전통주 기록하기</Text>
+              <Text style={styles.saveButtonText}>전통주 기록하기 (#{tradNextNumber})</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -2596,19 +2745,22 @@ export default function App() {
             </View>
 
             <ScrollView style={styles.journalList} contentContainerStyle={{ paddingBottom: 36 }}>
+              {/* 1. 전통주 */}
               <TouchableOpacity
                 style={styles.drawerSectionHeader}
                 onPress={() => setTradSectionExpanded((p) => !p)}
               >
-                <Text style={styles.drawerSectionTitle}>🍶 전통주 ({tradJournals.length})</Text>
+                <Text style={styles.drawerSectionTitle}>
+                  🍶 전통주 ({activeTradJournals.length})
+                </Text>
                 <Text style={styles.sectionPlusMinusIcon}>{tradSectionExpanded ? '−' : '+'}</Text>
               </TouchableOpacity>
 
               {tradSectionExpanded &&
-                tradJournals.map((item, idx) => {
+                activeTradJournals.map((item, idx) => {
                   const isExpanded = !!expandedTradIds[item.id];
                   const ratio = buildTradRatioTable(item);
-                  const numTag = getTradNumberTag(item.title, idx);
+                  const numTag = getTradNumberTag(item, idx);
                   const hasHarvestDate = Boolean(item.harvestDate && item.harvestDate.trim());
                   const itemVessel = computeVesselInfo(item, item.vesselCapacityL);
                   const photoCount = item.photos?.length || 0;
@@ -2752,6 +2904,12 @@ export default function App() {
                               </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
+                              style={styles.resetSeqBtn}
+                              onPress={() => handleResetTradJournalSeq(item)}
+                            >
+                              <Text style={styles.resetSeqBtnText}>초기화</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
                               style={styles.deleteBtn}
                               onPress={() => handleDeleteTradJournal(item)}
                             >
@@ -2764,18 +2922,21 @@ export default function App() {
                   );
                 })}
 
+              {/* 2. 담금주 */}
               <TouchableOpacity
                 style={styles.drawerSectionHeader}
                 onPress={() => setDamgeumSectionExpanded((p) => !p)}
               >
-                <Text style={styles.drawerSectionTitle}>📔 담금주 ({journals.length})</Text>
+                <Text style={styles.drawerSectionTitle}>
+                  📔 담금주 ({activeDamgeumJournals.length})
+                </Text>
                 <Text style={styles.sectionPlusMinusIcon}>
                   {damgeumSectionExpanded ? '−' : '+'}
                 </Text>
               </TouchableOpacity>
 
               {damgeumSectionExpanded &&
-                journals.map((item) => {
+                activeDamgeumJournals.map((item) => {
                   const isExpanded = !!expandedJournalIds[item.id];
                   const sugarVal = item.sugarKg ?? '0';
                   const isItemAlarmOn = item.alarmEnabled ?? Boolean(item.notificationId);
@@ -2888,6 +3049,153 @@ export default function App() {
                     </View>
                   );
                 })}
+
+              {/* 3. 완료 (전통주 / 담금주 분류) */}
+              <TouchableOpacity
+                style={styles.drawerSectionHeader}
+                onPress={() => setCompletedSectionExpanded((p) => !p)}
+              >
+                <Text style={styles.drawerSectionTitle}>✅ 완료 ({completedTotalCount})</Text>
+                <Text style={styles.sectionPlusMinusIcon}>
+                  {completedSectionExpanded ? '−' : '+'}
+                </Text>
+              </TouchableOpacity>
+
+              {completedSectionExpanded && (
+                <View style={styles.completedGroupBox}>
+                  {/* 완료 > 전통주 */}
+                  <TouchableOpacity
+                    style={styles.completedSubHeader}
+                    onPress={() => setCompletedTradExpanded((p) => !p)}
+                  >
+                    <Text style={styles.completedSubTitle}>
+                      🍶 전통주 ({completedTradJournals.length})
+                    </Text>
+                    <Text style={styles.completedSubIcon}>
+                      {completedTradExpanded ? '−' : '+'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {completedTradExpanded &&
+                    completedTradJournals.map((item, idx) => {
+                      const isExpanded = !!expandedCompletedTradIds[item.id];
+                      const ratio = buildTradRatioTable(item);
+                      const numTag = getTradNumberTag(item, idx);
+                      return (
+                        <View key={`done-trad-${item.id}`} style={styles.journalCard}>
+                          <TouchableOpacity
+                            style={styles.journalSummaryRow}
+                            onPress={() =>
+                              setExpandedCompletedTradIds((prev) => ({
+                                ...prev,
+                                [item.id]: !prev[item.id],
+                              }))
+                            }
+                          >
+                            <Text style={styles.journalSummaryText} numberOfLines={1}>
+                              {formatTradHeading({ ...item, title: numTag }, idx)}
+                            </Text>
+                            <Text style={styles.plusMinusIcon}>{isExpanded ? '−' : '+'}</Text>
+                          </TouchableOpacity>
+
+                          {isExpanded && (
+                            <View style={styles.journalDetailBox}>
+                              <Text style={styles.journalDetailLine}>
+                                • 누룩: {item.nuruk} ({ratio.totalNurukG}g)
+                              </Text>
+                              <Text style={styles.journalDetailLine}>
+                                • 밑술: {item.baseRiceType} {item.baseRiceKg}kg / 물{' '}
+                                {item.baseWaterL}L ({item.baseDate})
+                              </Text>
+                              <Text style={styles.journalDetailLine}>
+                                • 채주: {item.harvestDate || '비어 있음'}
+                              </Text>
+                              <View style={styles.journalActionRow}>
+                                <TouchableOpacity
+                                  style={styles.restoreBtn}
+                                  onPress={() => handleRestoreTradFromCompleted(item)}
+                                >
+                                  <Text style={styles.restoreBtnText}>취소 (복구)</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  style={styles.deleteBtn}
+                                  onPress={() => handleDeleteTradJournal(item)}
+                                >
+                                  <Text style={styles.deleteBtnText}>기록 삭제</Text>
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
+
+                  {/* 완료 > 담금주 */}
+                  <TouchableOpacity
+                    style={[styles.completedSubHeader, { marginTop: 8 }]}
+                    onPress={() => setCompletedDamgeumExpanded((p) => !p)}
+                  >
+                    <Text style={styles.completedSubTitle}>
+                      📔 담금주 ({completedDamgeumJournals.length})
+                    </Text>
+                    <Text style={styles.completedSubIcon}>
+                      {completedDamgeumExpanded ? '−' : '+'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {completedDamgeumExpanded &&
+                    completedDamgeumJournals.map((item) => {
+                      const isExpanded = !!expandedCompletedDamgeumIds[item.id];
+                      return (
+                        <View key={`done-dam-${item.id}`} style={styles.journalCard}>
+                          <TouchableOpacity
+                            style={styles.journalSummaryRow}
+                            onPress={() =>
+                              setExpandedCompletedDamgeumIds((prev) => ({
+                                ...prev,
+                                [item.id]: !prev[item.id],
+                              }))
+                            }
+                          >
+                            <Text style={styles.journalSummaryText} numberOfLines={1}>
+                              {item.liquorName} - {item.brewDate}
+                            </Text>
+                            <Text style={styles.plusMinusIcon}>{isExpanded ? '−' : '+'}</Text>
+                          </TouchableOpacity>
+
+                          {isExpanded && (
+                            <View style={styles.journalDetailBox}>
+                              <Text style={styles.journalDetailLine}>
+                                • 담근 날짜: {item.brewDate}
+                              </Text>
+                              <Text style={styles.journalDetailLine}>
+                                • 건지는 날: {item.harvestDate}
+                              </Text>
+                              <Text style={styles.journalDetailSub}>
+                                (과일 {item.fruitKg}kg / 술 {item.liquorL}L / 예상{' '}
+                                {item.expectedVolume}L)
+                              </Text>
+                              <View style={styles.journalActionRow}>
+                                <TouchableOpacity
+                                  style={styles.restoreBtn}
+                                  onPress={() => handleRestoreDamgeumFromCompleted(item)}
+                                >
+                                  <Text style={styles.restoreBtnText}>취소 (복구)</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  style={styles.deleteBtn}
+                                  onPress={() => handleDeleteJournal(item)}
+                                >
+                                  <Text style={styles.deleteBtnText}>기록 삭제</Text>
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
+                </View>
+              )}
             </ScrollView>
           </View>
           <TouchableOpacity
@@ -3444,13 +3752,32 @@ export default function App() {
             </ScrollView>
 
             {recipePopup?.kind === 'trad' && editingTradDraft ? (
-              <TouchableOpacity
-                style={styles.popupSaveBtn}
-                onPress={handleSavePopupTradEdit}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.popupSaveBtnText}>저장</Text>
-              </TouchableOpacity>
+              <View style={styles.popupFooterButtons}>
+                <TouchableOpacity
+                  style={styles.popupSaveBtn}
+                  onPress={handleSavePopupTradEdit}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.popupSaveBtnText}>저장</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.popupCompleteBtn}
+                  onPress={handleCompleteFromPopup}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.popupCompleteBtnText}>완료</Text>
+                </TouchableOpacity>
+              </View>
+            ) : recipePopup?.kind === 'damgeum' ? (
+              <View style={styles.popupFooterButtons}>
+                <TouchableOpacity
+                  style={styles.popupCompleteBtn}
+                  onPress={handleCompleteFromPopup}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.popupCompleteBtnText}>완료</Text>
+                </TouchableOpacity>
+              </View>
             ) : null}
           </View>
         </View>
@@ -3937,14 +4264,21 @@ const styles = StyleSheet.create({
   },
   popupRatioTitle: { fontSize: 11.5, fontWeight: '800', color: '#243E2B', marginBottom: 4 },
   popupTableCell: { flex: 1, fontSize: 10, color: '#222222', textAlign: 'center' },
+  popupFooterButtons: { marginTop: 8, gap: 6 },
   popupSaveBtn: {
-    marginTop: 8,
     backgroundColor: '#2E5A36',
     borderRadius: 11,
-    paddingVertical: 13,
+    paddingVertical: 12,
     alignItems: 'center',
   },
   popupSaveBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  popupCompleteBtn: {
+    backgroundColor: '#9C5A2B',
+    borderRadius: 11,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  popupCompleteBtnText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
   recipePickerCard: {
     width: '100%',
     maxWidth: 390,
@@ -4124,6 +4458,24 @@ const styles = StyleSheet.create({
   },
   drawerSectionTitle: { fontSize: 15, fontWeight: '700', color: '#2E5A36' },
   sectionPlusMinusIcon: { fontSize: 20, fontWeight: '800', color: '#2E5A36' },
+  completedGroupBox: {
+    paddingLeft: 6,
+    marginBottom: 8,
+  },
+  completedSubHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    backgroundColor: '#FAFBF9',
+    borderWidth: 1,
+    borderColor: '#E2E7DC',
+    marginBottom: 5,
+  },
+  completedSubTitle: { fontSize: 13.5, fontWeight: '700', color: '#374151' },
+  completedSubIcon: { fontSize: 17, fontWeight: '800', color: '#4B5563' },
   journalList: { flex: 1 },
   journalCard: {
     borderWidth: 1,
@@ -4198,9 +4550,19 @@ const styles = StyleSheet.create({
   },
   memoSavedLabel: { fontSize: 11, fontWeight: '700', color: '#2E5A36', marginBottom: 2 },
   memoSavedText: { fontSize: 12.5, color: '#2B2B2B', lineHeight: 17 },
-  journalActionRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
-  memoIconBtn: { paddingVertical: 4, paddingHorizontal: 9, borderRadius: 6, backgroundColor: '#E6EFE8' },
+  journalActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  memoIconBtn: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: '#E6EFE8' },
   memoIconBtnText: { color: '#2E5A36', fontSize: 11.5, fontWeight: '700' },
-  deleteBtn: { paddingVertical: 4, paddingHorizontal: 9, borderRadius: 6, backgroundColor: '#FEE2E2' },
+  resetSeqBtn: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: '#FEF3C7' },
+  resetSeqBtnText: { color: '#92400E', fontSize: 11.5, fontWeight: '700' },
+  restoreBtn: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: '#DBEAFE' },
+  restoreBtnText: { color: '#1D4ED8', fontSize: 11.5, fontWeight: '700' },
+  deleteBtn: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: '#FEE2E2' },
   deleteBtnText: { color: '#B91C1C', fontSize: 11.5, fontWeight: '600' },
 });
