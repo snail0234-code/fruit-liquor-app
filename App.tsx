@@ -1268,7 +1268,11 @@ export default function App() {
 
     const popupNum =
       popupSeqDraft !== null
-        ? Math.max(1, parseInt(popupSeqDraft.replace(/[^0-9]/g, '') || '0', 10) || getTradNumberValue(editingTradDraft))
+        ? Math.max(
+            1,
+            parseInt(popupSeqDraft.replace(/[^0-9]/g, '') || '0', 10) ||
+              getTradNumberValue(editingTradDraft)
+          )
         : getTradNumberValue(editingTradDraft);
 
     const cleanedEntry = buildCleanedTradEntry({
@@ -1300,7 +1304,11 @@ export default function App() {
     if (recipePopup.kind === 'trad' && editingTradDraft) {
       const popupNum =
         popupSeqDraft !== null
-          ? Math.max(1, parseInt(popupSeqDraft.replace(/[^0-9]/g, '') || '0', 10) || getTradNumberValue(editingTradDraft))
+          ? Math.max(
+              1,
+              parseInt(popupSeqDraft.replace(/[^0-9]/g, '') || '0', 10) ||
+                getTradNumberValue(editingTradDraft)
+            )
           : getTradNumberValue(editingTradDraft);
 
       const cleanedEntry = buildCleanedTradEntry({
@@ -3466,15 +3474,11 @@ export default function App() {
                       <Text style={styles.popupCompactLabel}>번호</Text>
                       <TextInput
                         style={styles.popupEditInput}
-                        value={
-                          popupSeqDraft ?? `#${getTradNumberValue(editingTradDraft)}`
-                        }
+                        value={popupSeqDraft ?? `#${getTradNumberValue(editingTradDraft)}`}
                         onFocus={() =>
                           setPopupSeqDraft(String(getTradNumberValue(editingTradDraft)))
                         }
-                        onChangeText={(val) =>
-                          setPopupSeqDraft(val.replace(/[^0-9]/g, ''))
-                        }
+                        onChangeText={(val) => setPopupSeqDraft(val.replace(/[^0-9]/g, ''))}
                         onBlur={commitPopupSeqDraft}
                         onSubmitEditing={commitPopupSeqDraft}
                         keyboardType="number-pad"
@@ -3985,18 +3989,18 @@ export default function App() {
             {recipePopup?.kind === 'trad' && editingTradDraft ? (
               <View style={styles.popupFooterButtons}>
                 <TouchableOpacity
-                  style={styles.popupSaveBtn}
-                  onPress={handleSavePopupTradEdit}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.popupSaveBtnText}>저장</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
                   style={styles.popupCompleteBtn}
                   onPress={handleCompleteFromPopup}
                   activeOpacity={0.85}
                 >
                   <Text style={styles.popupCompleteBtnText}>완료</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.popupSaveBtn}
+                  onPress={handleSavePopupTradEdit}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.popupSaveBtnText}>저장</Text>
                 </TouchableOpacity>
               </View>
             ) : recipePopup?.kind === 'damgeum' ? (
@@ -4540,8 +4544,9 @@ const styles = StyleSheet.create({
   },
   popupRatioTitle: { fontSize: 11.5, fontWeight: '800', color: '#243E2B', marginBottom: 4 },
   popupTableCell: { flex: 1, fontSize: 10, color: '#222222', textAlign: 'center' },
-  popupFooterButtons: { marginTop: 8, gap: 6 },
+  popupFooterButtons: { flexDirection: 'row', marginTop: 8, gap: 8 },
   popupSaveBtn: {
+    flex: 1,
     backgroundColor: '#2E5A36',
     borderRadius: 11,
     paddingVertical: 12,
@@ -4549,12 +4554,13 @@ const styles = StyleSheet.create({
   },
   popupSaveBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   popupCompleteBtn: {
+    flex: 1,
     backgroundColor: '#9C5A2B',
     borderRadius: 11,
-    paddingVertical: 11,
+    paddingVertical: 12,
     alignItems: 'center',
   },
-  popupCompleteBtnText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
+  popupCompleteBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   recipePickerCard: {
     width: '100%',
     maxWidth: 390,
@@ -4708,7 +4714,7 @@ const styles = StyleSheet.create({
     maxHeight: SCREEN_HEIGHT,
     backgroundColor: '#FFFFFF',
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 20) + 8 : 44,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
   },
   drawerBackdrop: { flex: 1 },
   drawerHeader: {
@@ -4766,19 +4772,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     height: 44,
-    paddingHorizontal: 12,
-    gap: 8,
+    paddingHorizontal: 6,
+    gap: 4,
   },
   tradHeaderLeft: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
     minWidth: 0,
   },
   tradSeqInput: {
-    minWidth: 42,
-    paddingHorizontal: 6,
+    width: 34,
+    marginLeft: -2,
+    paddingHorizontal: 2,
     height: 30,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
