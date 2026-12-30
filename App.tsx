@@ -19,6 +19,7 @@ import {
   Keyboard,
   AppState,
   AppStateStatus,
+  PanResponder,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -139,6 +140,11 @@ type RecipePopupState =
   | { kind: 'trad'; item: TraditionalJournalEntry }
   | { kind: 'damgeum'; item: JournalEntry }
   | null;
+
+interface PhotoPreviewState {
+  photos: BrewPhotoEntry[];
+  index: number;
+}
 
 const STORAGE_KEY = '@fruit_liquor_journal_v2';
 const TRAD_STORAGE_KEY = '@traditional_liquor_journal_v1';
@@ -476,12 +482,16 @@ const getElapsedDaysLabel = (brewDateStr: string, referenceDate: Date = new Date
   return `담금 예정일 ${Math.abs(diffDays)}일 전`;
 };
 
-const getTradNumberTag = (item: TraditionalJournalEntry, fallbackIndex = 0): string => {
+const getTradNumberValue = (item: TraditionalJournalEntry, fallbackIndex = 0): number => {
   if (typeof item.seqNumber === 'number' && item.seqNumber > 0) {
-    return `#${item.seqNumber}`;
+    return item.seqNumber;
   }
-  const match = (item.title || '').match(/#\d+/);
-  return match ? match[0] : `#${fallbackIndex + 1}`;
+  const match = (item.title || '').match(/#(\d+)/);
+  return match ? parseInt(match[1], 10) : fallbackIndex + 1;
+};
+
+const getTradNumberTag = (item: TraditionalJournalEntry, fallbackIndex = 0): string => {
+  return `#${getTradNumberValue(item, fallbackIndex)}`;
 };
 
 const formatTradHeading = (item: TraditionalJournalEntry, fallbackIndex = 0): string => {
@@ -732,7 +742,7 @@ export default function App() {
   const [vesselCapacityL, setVesselCapacityL] = useState<number>(3);
   const [vesselManualOverride, setVesselManualOverride] = useState<boolean>(false);
   const [tradVesselTipExpanded, setTradVesselTipExpanded] = useState(false);
-  const [previewPhoto, setPreviewPhoto] = useState<BrewPhotoEntry | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<PhotoPreviewState | null>(null);
 
   const [currentDateNow, setCurrentDateNow] = useState<Date>(() => new Date());
 
@@ -1117,8 +1127,53 @@ export default function App() {
         photos: (prev.photos || []).filter((p) => p.id !== photoId),
       };
     });
-    if (previewPhoto?.id === photoId) setPreviewPhoto(null);
+    setPhotoPreview((prev) => {
+      if (!prev) return null;
+      const nextPhotos = prev.photos.filter((p) => p.id !== photoId);
+      if (nextPhotos.length === 0) return null;
+      return {
+        photos: nextPhotos,
+        index: Math.min(prev.index, nextPhotos.length - 1),
+      };
+    });
   };
+
+  const goPrevPhoto = useCallback(() => {
+    setPhotoPreview((prev) => {
+      if (!prev || prev.photos.length <= 1) return prev;
+      return {
+        ...prev,
+        index: (prev.index - 1 + prev.photos.length) % prev.photos.length,
+      };
+    });
+  }, []);
+
+  const goNextPhoto = useCallback(() => {
+    setPhotoPreview((prev) => {
+      if (!prev || prev.photos.length <= 1) return prev;
+      return {
+        ...prev,
+        index: (prev.index + 1) % prev.photos.length,
+      };
+    });
+  }, []);
+
+  const photoSwipePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gestureState) =>
+          Math.abs(gestureState.dx) > 18 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.4,
+        onPanResponderRelease: (_evt, gestureState) => {
+          if (gestureState.dx <= -35) {
+            goNextPhoto();
+          } else if (gestureState.dx >= 35) {
+            goPrevPhoto();
+          }
+        },
+      }),
+    [goNextPhoto, goPrevPhoto]
+  );
 
   const openCalendarForTarget = (target: CalendarTarget, currentVal?: string) => {
     Keyboard.dismiss();
@@ -1145,8 +1200,11 @@ export default function App() {
     });
 
     const autoVessel = computeVesselInfo(item);
+    const seq = getTradNumberValue(item);
     setEditingTradDraft({
       ...item,
+      seqNumber: seq,
+      title: `#${seq}`,
       liquorName: item.liquorName ?? '',
       baseProcessMethod: normalizeBaseProcessMethod(item.baseProcessMethod),
       vesselCapacityL: item.vesselCapacityL || autoVessel.autoCapacityL,
@@ -1202,7 +1260,7 @@ export default function App() {
       deotsuls: slicedDeotsuls,
     });
 
-    const seq = draft.seqNumber || 1;
+    const seq = getTradNumberValue(draft);
 
     return {
       ...draft,
@@ -1231,6 +1289,11 @@ export default function App() {
     );
     setTradJournals(updated);
     await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
+
+    if ((cleanedEntry.seqNumber || 0) >= tradNextNumber) {
+      await persistTradSeq((cleanedEntry.seqNumber || 0) + 1);
+    }
+
     setEditingTradDraft(null);
     setRecipePopup(null);
     Alert.alert('저장 완료', `${formatTradHeading(cleanedEntry)} 내용이 저장되었습니다.`);
@@ -1525,6 +1588,37 @@ export default function App() {
     }
   };
 
+  const handleUpdateTradSeqNumber = async (journalId: string, rawText: string) => {
+    const digitsOnly = rawText.replace(/[^0-9]/g, '');
+    const parsedNum = digitsOnly ? parseInt(digitsOnly, 10) : 0;
+
+    const updated = tradJournals.map((entry) => {
+      if (entry.id !== journalId) return entry;
+      const nextSeq = parsedNum > 0 ? parsedNum : entry.seqNumber || 1;
+      return {
+        ...entry,
+        seqNumber: nextSeq,
+        title: `#${nextSeq}`,
+      };
+    });
+
+    setTradJournals(updated);
+    setEditingTradDraft((prev) => {
+      if (!prev || prev.id !== journalId) return prev;
+      const nextSeq = parsedNum > 0 ? parsedNum : prev.seqNumber || 1;
+      return { ...prev, seqNumber: nextSeq, title: `#${nextSeq}` };
+    });
+
+    try {
+      await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
+      if (parsedNum >= tradNextNumber) {
+        await persistTradSeq(parsedNum + 1);
+      }
+    } catch (e) {
+      console.error('전통주 번호 수정 실패:', e);
+    }
+  };
+
   const calcResult = useMemo(() => {
     const fKg = parseFloat(fruitKg) || 0;
     const lL = parseFloat(liquorL) || 0;
@@ -1653,7 +1747,6 @@ export default function App() {
     Alert.alert('저장 완료', `#${assignedSeq} 기록이 저장되었습니다. 메뉴(☰)에서 확인하세요.`);
   };
 
-  // 삭제: 기존 번호 유지
   const handleDeleteTradJournal = (item: TraditionalJournalEntry) => {
     const label = formatTradHeading(item);
     Alert.alert('기록 삭제', `${label} 기록을 삭제할까요? (기존 번호는 유지됩니다)`, [
@@ -1668,34 +1761,6 @@ export default function App() {
         },
       },
     ]);
-  };
-
-  // 초기화: 삭제 후 이후 발급될 번호를 당김
-  const handleResetTradJournalSeq = (item: TraditionalJournalEntry) => {
-    const label = formatTradHeading(item);
-    Alert.alert(
-      '초기화',
-      `${label} 기록을 지우고 이후 만들어지는 번호를 땡길까요?`,
-      [
-        { text: '취소', style: 'cancel' },
-        {
-          text: '초기화',
-          style: 'destructive',
-          onPress: async () => {
-            const filtered = tradJournals.filter((j) => j.id !== item.id);
-            const maxRemainingSeq = filtered.reduce(
-              (maxVal, entry) => Math.max(maxVal, entry.seqNumber || 0),
-              0
-            );
-            const nextPullSeq = Math.max(1, maxRemainingSeq + 1);
-            setTradJournals(filtered);
-            await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(filtered));
-            await persistTradSeq(nextPullSeq);
-            Alert.alert('초기화 완료', `다음 새 기록 번호가 #${nextPullSeq}로 당겨졌습니다.`);
-          },
-        },
-      ]
-    );
   };
 
   const handleDeleteJournal = (item: JournalEntry) => {
@@ -1780,6 +1845,10 @@ export default function App() {
   );
 
   const completedTotalCount = completedTradJournals.length + completedDamgeumJournals.length;
+  const currentPreviewPhoto =
+    photoPreview && photoPreview.photos.length > 0
+      ? photoPreview.photos[photoPreview.index] ?? photoPreview.photos[0]
+      : null;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -2454,29 +2523,73 @@ export default function App() {
         </TouchableOpacity>
       </View>
 
+      {/* 사진 확대 모달 (< > 버튼 + 좌우 슬라이딩) */}
       <Modal
-        visible={!!previewPhoto}
+        visible={!!currentPreviewPhoto}
         transparent
         animationType="fade"
-        onRequestClose={() => setPreviewPhoto(null)}
+        onRequestClose={() => setPhotoPreview(null)}
       >
         <View style={styles.modalCenterOverlay}>
           <View style={styles.photoPreviewCard}>
-            {previewPhoto && (
+            {currentPreviewPhoto && photoPreview && (
               <>
                 <View style={styles.recipeDetailHeader}>
-                  <Text style={styles.recipeDetailTitle}>📅 {previewPhoto.date}</Text>
-                  <TouchableOpacity onPress={() => setPreviewPhoto(null)}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={styles.recipeDetailTitle}>📅 {currentPreviewPhoto.date}</Text>
+                    <Text style={styles.photoCounterText}>
+                      {photoPreview.index + 1} / {photoPreview.photos.length}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setPhotoPreview(null)}>
                     <Text style={styles.recipeCloseText}>✕</Text>
                   </TouchableOpacity>
                 </View>
-                <Image
-                  source={{ uri: previewPhoto.uri }}
-                  style={styles.photoPreviewImage}
-                  resizeMode="contain"
-                />
-                {previewPhoto.note ? (
-                  <Text style={styles.photoPreviewNote}>{previewPhoto.note}</Text>
+
+                <View style={styles.photoStageContainer} {...photoSwipePanResponder.panHandlers}>
+                  <Image
+                    source={{ uri: currentPreviewPhoto.uri }}
+                    style={styles.photoPreviewImage}
+                    resizeMode="contain"
+                  />
+
+                  {photoPreview.photos.length > 1 && (
+                    <>
+                      <TouchableOpacity
+                        style={[styles.photoArrowBtn, styles.photoArrowLeft]}
+                        onPress={goPrevPhoto}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.photoArrowText}>{'<'}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.photoArrowBtn, styles.photoArrowRight]}
+                        onPress={goNextPhoto}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.photoArrowText}>{'>'}</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </View>
+
+                {photoPreview.photos.length > 1 && (
+                  <View style={styles.photoDotsRow}>
+                    {photoPreview.photos.map((p, idx) => (
+                      <TouchableOpacity
+                        key={p.id}
+                        style={[
+                          styles.photoDot,
+                          idx === photoPreview.index && styles.photoDotActive,
+                        ]}
+                        onPress={() => setPhotoPreview({ ...photoPreview, index: idx })}
+                      />
+                    ))}
+                  </View>
+                )}
+
+                {currentPreviewPhoto.note ? (
+                  <Text style={styles.photoPreviewNote}>{currentPreviewPhoto.note}</Text>
                 ) : null}
               </>
             )}
@@ -2760,7 +2873,7 @@ export default function App() {
                 activeTradJournals.map((item, idx) => {
                   const isExpanded = !!expandedTradIds[item.id];
                   const ratio = buildTradRatioTable(item);
-                  const numTag = getTradNumberTag(item, idx);
+                  const numValue = getTradNumberValue(item, idx);
                   const hasHarvestDate = Boolean(item.harvestDate && item.harvestDate.trim());
                   const itemVessel = computeVesselInfo(item, item.vesselCapacityL);
                   const photoCount = item.photos?.length || 0;
@@ -2777,8 +2890,16 @@ export default function App() {
                             setExpandedTradIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                           }
                         >
+                          <Text style={styles.journalSummaryText}>#</Text>
+                          <TextInput
+                            style={styles.tradSeqInput}
+                            value={String(numValue)}
+                            onChangeText={(text) => handleUpdateTradSeqNumber(item.id, text)}
+                            keyboardType="number-pad"
+                            returnKeyType="done"
+                          />
                           <Text style={styles.journalSummaryText} numberOfLines={1}>
-                            {numTag} {item.brewType} -
+                            {item.brewType} -
                           </Text>
                           <TextInput
                             style={styles.tradNameSlotInput}
@@ -2902,12 +3023,6 @@ export default function App() {
                               <Text style={styles.memoIconBtnText}>
                                 📝 {item.memo ? '메모 수정' : '메모'}
                               </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={styles.resetSeqBtn}
-                              onPress={() => handleResetTradJournalSeq(item)}
-                            >
-                              <Text style={styles.resetSeqBtnText}>초기화</Text>
                             </TouchableOpacity>
                             <TouchableOpacity
                               style={styles.deleteBtn}
@@ -3063,7 +3178,6 @@ export default function App() {
 
               {completedSectionExpanded && (
                 <View style={styles.completedGroupBox}>
-                  {/* 완료 > 전통주 */}
                   <TouchableOpacity
                     style={styles.completedSubHeader}
                     onPress={() => setCompletedTradExpanded((p) => !p)}
@@ -3130,7 +3244,6 @@ export default function App() {
                       );
                     })}
 
-                  {/* 완료 > 담금주 */}
                   <TouchableOpacity
                     style={[styles.completedSubHeader, { marginTop: 8 }]}
                     onPress={() => setCompletedDamgeumExpanded((p) => !p)}
@@ -3262,15 +3375,40 @@ export default function App() {
                     )}
                   </View>
 
-                  <Text style={styles.popupCompactLabel}>술 이름</Text>
-                  <TextInput
-                    style={styles.popupEditInput}
-                    value={editingTradDraft.liquorName ?? ''}
-                    onChangeText={(val) =>
-                      setEditingTradDraft((prev) => (prev ? { ...prev, liquorName: val } : prev))
-                    }
-                    placeholder="예: 석탄주"
-                  />
+                  <View style={styles.popupGrid2}>
+                    <View style={{ flex: 0.45 }}>
+                      <Text style={styles.popupCompactLabel}>번호</Text>
+                      <TextInput
+                        style={styles.popupEditInput}
+                        value={String(getTradNumberValue(editingTradDraft))}
+                        onChangeText={(val) => {
+                          const digits = val.replace(/[^0-9]/g, '');
+                          const num = digits ? parseInt(digits, 10) : 0;
+                          setEditingTradDraft((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  seqNumber: num > 0 ? num : 1,
+                                  title: `#${num > 0 ? num : 1}`,
+                                }
+                              : prev
+                          );
+                        }}
+                        keyboardType="number-pad"
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.popupCompactLabel}>술 이름</Text>
+                      <TextInput
+                        style={styles.popupEditInput}
+                        value={editingTradDraft.liquorName ?? ''}
+                        onChangeText={(val) =>
+                          setEditingTradDraft((prev) => (prev ? { ...prev, liquorName: val } : prev))
+                        }
+                        placeholder="예: 석탄주"
+                      />
+                    </View>
+                  </View>
 
                   <Text style={styles.popupCompactLabel}>종류 (덧술 개수 자동 반영)</Text>
                   <View style={styles.popupSegRow}>
@@ -3668,11 +3806,16 @@ export default function App() {
                         showsHorizontalScrollIndicator={false}
                         contentContainerStyle={styles.photoStrip}
                       >
-                        {(editingTradDraft.photos || []).map((photo) => (
+                        {(editingTradDraft.photos || []).map((photo, pIdx) => (
                           <View key={photo.id} style={styles.photoCard}>
                             <TouchableOpacity
                               activeOpacity={0.85}
-                              onPress={() => setPreviewPhoto(photo)}
+                              onPress={() =>
+                                setPhotoPreview({
+                                  photos: editingTradDraft.photos || [],
+                                  index: pIdx,
+                                })
+                              }
                             >
                               <Image source={{ uri: photo.uri }} style={styles.photoThumb} />
                             </TouchableOpacity>
@@ -4128,7 +4271,53 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
   },
-  photoPreviewImage: { width: '100%', height: 320, borderRadius: 10, marginVertical: 10 },
+  photoCounterText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#4B5563',
+    backgroundColor: '#EEF2EC',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  photoStageContainer: {
+    position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginVertical: 10,
+  },
+  photoPreviewImage: { width: '100%', height: 320, borderRadius: 10 },
+  photoArrowBtn: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -22,
+    width: 40,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(17, 24, 39, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  photoArrowLeft: { left: 8 },
+  photoArrowRight: { right: 8 },
+  photoArrowText: { color: '#FFFFFF', fontSize: 22, fontWeight: '900', lineHeight: 26 },
+  photoDotsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  photoDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#CBD5C0',
+  },
+  photoDotActive: {
+    width: 18,
+    backgroundColor: '#2E5A36',
+  },
   photoPreviewNote: { fontSize: 13.5, color: '#374151', fontWeight: '600' },
   saveButton: {
     marginTop: 18,
@@ -4497,23 +4686,37 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     minWidth: 0,
   },
+  tradSeqInput: {
+    width: 38,
+    height: 30,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5C0',
+    borderRadius: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#2E5A36',
+    textAlign: 'center',
+  },
   tradNameSlotInput: {
-    width: 84,
+    width: 74,
     height: 30,
     backgroundColor: '#E9ECE6',
     borderWidth: 1,
     borderColor: '#CBD5C0',
     borderRadius: 6,
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     paddingVertical: 1,
     fontSize: 13,
     fontWeight: '700',
     color: '#222222',
   },
-  journalSummaryText: { fontSize: 14, fontWeight: '700', color: '#222222' },
+  journalSummaryText: { fontSize: 13.5, fontWeight: '700', color: '#222222' },
   plusMinusIcon: { fontSize: 18, fontWeight: '800', color: '#2E5A36' },
   journalDetailBox: {
     paddingHorizontal: 12,
@@ -4559,8 +4762,6 @@ const styles = StyleSheet.create({
   },
   memoIconBtn: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: '#E6EFE8' },
   memoIconBtnText: { color: '#2E5A36', fontSize: 11.5, fontWeight: '700' },
-  resetSeqBtn: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: '#FEF3C7' },
-  resetSeqBtnText: { color: '#92400E', fontSize: 11.5, fontWeight: '700' },
   restoreBtn: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: '#DBEAFE' },
   restoreBtnText: { color: '#1D4ED8', fontSize: 11.5, fontWeight: '700' },
   deleteBtn: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: '#FEE2E2' },
