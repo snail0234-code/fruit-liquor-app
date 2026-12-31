@@ -500,6 +500,15 @@ const formatTradHeading = (item: TraditionalJournalEntry, fallbackIndex = 0): st
   return trimmedName ? `${tag} ${item.brewType} - ${trimmedName}` : `${tag} ${item.brewType}`;
 };
 
+const sortTradBySeqAsc = (list: TraditionalJournalEntry[]): TraditionalJournalEntry[] => {
+  return [...list].sort((a, b) => {
+    const seqA = getTradNumberValue(a, Number.MAX_SAFE_INTEGER);
+    const seqB = getTradNumberValue(b, Number.MAX_SAFE_INTEGER);
+    if (seqA !== seqB) return seqA - seqB;
+    return a.id.localeCompare(b.id);
+  });
+};
+
 const sortJournalsByBrewDateAsc = (list: JournalEntry[]): JournalEntry[] => {
   return [...list].sort((a, b) => {
     const cmp = a.brewDate.localeCompare(b.brewDate);
@@ -783,11 +792,11 @@ export default function App() {
   const photoPagerRef = useRef<ScrollView>(null);
 
   const activeTradJournals = useMemo(
-    () => tradJournals.filter((item) => !item.completed),
+    () => sortTradBySeqAsc(tradJournals.filter((item) => !item.completed)),
     [tradJournals]
   );
   const completedTradJournals = useMemo(
-    () => tradJournals.filter((item) => !!item.completed),
+    () => sortTradBySeqAsc(tradJournals.filter((item) => !!item.completed)),
     [tradJournals]
   );
   const activeDamgeumJournals = useMemo(
@@ -1040,7 +1049,7 @@ export default function App() {
                 completed: Boolean(item.completed),
               };
             });
-            setTradJournals(normalizedTrad);
+            setTradJournals(sortTradBySeqAsc(normalizedTrad));
           }
         }
 
@@ -1281,8 +1290,8 @@ export default function App() {
       title: `#${popupNum}`,
     });
 
-    const updated = tradJournals.map((entry) =>
-      entry.id === cleanedEntry.id ? cleanedEntry : entry
+    const updated = sortTradBySeqAsc(
+      tradJournals.map((entry) => (entry.id === cleanedEntry.id ? cleanedEntry : entry))
     );
     setTradJournals(updated);
     await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
@@ -1317,8 +1326,8 @@ export default function App() {
         title: `#${popupNum}`,
         completed: true,
       });
-      const updated = tradJournals.map((entry) =>
-        entry.id === cleanedEntry.id ? cleanedEntry : entry
+      const updated = sortTradBySeqAsc(
+        tradJournals.map((entry) => (entry.id === cleanedEntry.id ? cleanedEntry : entry))
       );
       setTradJournals(updated);
       await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
@@ -1353,8 +1362,8 @@ export default function App() {
   };
 
   const handleRestoreTradFromCompleted = async (item: TraditionalJournalEntry) => {
-    const updated = tradJournals.map((entry) =>
-      entry.id === item.id ? { ...entry, completed: false } : entry
+    const updated = sortTradBySeqAsc(
+      tradJournals.map((entry) => (entry.id === item.id ? { ...entry, completed: false } : entry))
     );
     setTradJournals(updated);
     await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
@@ -1605,15 +1614,17 @@ export default function App() {
     const digitsOnly = rawText.replace(/[^0-9]/g, '');
     const parsedNum = digitsOnly ? parseInt(digitsOnly, 10) : 0;
 
-    const updated = tradJournals.map((entry) => {
-      if (entry.id !== journalId) return entry;
-      const nextSeq = parsedNum > 0 ? parsedNum : entry.seqNumber || 1;
-      return {
-        ...entry,
-        seqNumber: nextSeq,
-        title: `#${nextSeq}`,
-      };
-    });
+    const updated = sortTradBySeqAsc(
+      tradJournals.map((entry) => {
+        if (entry.id !== journalId) return entry;
+        const nextSeq = parsedNum > 0 ? parsedNum : entry.seqNumber || 1;
+        return {
+          ...entry,
+          seqNumber: nextSeq,
+          title: `#${nextSeq}`,
+        };
+      })
+    );
 
     setTradJournals(updated);
     setEditingTradDraft((prev) => {
@@ -1778,7 +1789,7 @@ export default function App() {
       completed: false,
     };
 
-    const updated = [newEntry, ...tradJournals];
+    const updated = sortTradBySeqAsc([...tradJournals, newEntry]);
     setTradJournals(updated);
     await AsyncStorage.setItem(TRAD_STORAGE_KEY, JSON.stringify(updated));
     await persistTradSeq(assignedSeq + 1);
@@ -2515,7 +2526,7 @@ export default function App() {
             </View>
 
             <TouchableOpacity style={styles.saveButton} onPress={handleSaveTraditionalJournal}>
-              <Text style={styles.saveButtonText}>전통주 기록하기 (#{tradNextNumber})</Text>
+              <Text style={styles.saveButtonText}>전통주 기록하기</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -2791,10 +2802,32 @@ export default function App() {
               </TouchableOpacity>
             </View>
             <ScrollView style={{ marginVertical: 12 }}>
+              <Text style={styles.guideSectionTitle}>1. 양조 차수</Text>
               <Text style={styles.recipeSummaryText}>
-                • 단양주: 밑술만 빚어 발효 (덧술 없음){'\n'}• 이양주: 밑술 + 덧술 1회{'\n'}• 삼양주:
-                밑술 + 덧술 2회{'\n'}• 상단 카드의 용기(3·4·5·8·10·15·20L)는 80% 기준 자동
-                선택됩니다.{'\n'}• 사진기록은 메뉴(☰)에서 기록을 눌러 여는 팝업에서 관리합니다.
+                • 단양주: 밑술만 빚어 발효 (덧술 없음, 빠른 발효·산뜻함){'\n'}• 이양주: 밑술 +
+                덧술 1회 (석탄주 등 가장 많이 쓰는 기본 구성){'\n'}• 삼양주: 밑술 + 덧술 2회
+                (농도와 향이 깊고 안정적)
+              </Text>
+
+              <Text style={styles.guideSectionTitle}>2. 가공 방식별 특징</Text>
+              <Text style={styles.recipeSummaryText}>
+                • 죽 / 범벅: 밑술 당화와 효소 활성에 유리 (수분·부피 변화 큼){'\n'}• 백설기 /
+                구멍떡: 잡균 억제와 단맛·향 균형에 유리{'\n'}• 고두밥: 덧술에서 알갱이 형태를
+                유지하며 발효 안정성 확보
+              </Text>
+
+              <Text style={styles.guideSectionTitle}>3. 곡 대비 비율표 보는 법</Text>
+              <Text style={styles.recipeSummaryText}>
+                • 물 비율: 보통 1.0~1.5 내외가 표준이며, 낮을수록 농축·높을수록 깔끔합니다.
+                {'\n'}• 누룩 비율: 0.08~0.15(8~15%) 범위에서 향·산도·단맛 균형을 조절합니다.
+              </Text>
+
+              <Text style={styles.guideSectionTitle}>4. 용기·채주·기록 관리</Text>
+              <Text style={styles.recipeSummaryText}>
+                • 상단 카드의 용기(3·4·5·8·10·15·20L)는 발효 거품 여유를 고려해 80% 기준 자동
+                선택됩니다.{'\n'}• 채주 날짜를 입력하면 상태가 양조중에서 숙성중으로 바뀌고
+                D+일수가 계산됩니다.{'\n'}• 사진기록은 메뉴(☰)에서 기록을 눌러 여는 팝업에서
+                추가·날짜 수정·확대 보기가 가능합니다.
               </Text>
             </ScrollView>
             <TouchableOpacity
@@ -4614,6 +4647,13 @@ const styles = StyleSheet.create({
   recipeDetailSeason: { fontSize: 12.5, color: '#2E5A36', fontWeight: '600', marginTop: 2 },
   recipeCloseText: { fontSize: 20, color: '#666666', fontWeight: '700' },
   recipeDetailHeroImage: { width: '100%', height: 150, borderRadius: 12, marginBottom: 10 },
+  guideSectionTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#2E5A36',
+    marginTop: 4,
+    marginBottom: 4,
+  },
   recipeSummaryText: { fontSize: 13.5, color: '#374151', lineHeight: 21, marginBottom: 10 },
   stepItemCard: {
     backgroundColor: '#FAFBF9',
